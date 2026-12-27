@@ -30,7 +30,7 @@ foreach ($structure['spots'] as $s) {
     <?= liquid_background_html() ?>
     <div class="print-toolbar no-print">
         <div><strong><?= e($event['name']) ?></strong> <span class="text-muted">— <?= e($event['venue_name']) ?></span><?= $assignment ? ' <span class="badge badge-info">محدوده من</span>' : '' ?></div>
-        <button type="button" class="btn btn-primary" onclick="window.print()">🖨️ چاپ</button>
+        <button type="button" class="btn btn-primary" data-print>🖨️ چاپ</button>
         <a href="<?= e(path_url('/admin/field/event/' . (int)$event['id'])) ?>" class="btn btn-secondary">بازگشت</a>
     </div>
 
@@ -87,5 +87,6 @@ foreach ($structure['spots'] as $s) {
     <?php if ($num === 0): ?>
         <p class="text-center text-muted p-4">نقطه‌ای برای چاپ وجود ندارد.</p>
     <?php endif; ?>
+    <script src="<?= e(asset_url('/assets/common.js')) ?>"></script>
 </body>
 </html>

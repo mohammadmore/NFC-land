@@ -46,11 +46,14 @@ if (!defined('APP_INIT')) {
             </form>
 
             <div class="auth-footer-note text-center mt-3 text-muted">
-                <p class="badge badge-info p-2" style="display: block; font-size: 13px; line-height: 1.6;">
-                    🔑 نام کاربری پیش‌فرض: <strong>admin</strong> | رمز عبور: <strong>admin1234</strong><br>
-                    <small>پس از ورود، می‌توانید از منوی «تغییر رمز» آن را تغییر دهید.</small>
-                </p>
-                <small class="text-muted mt-2 d-block">حداکثر ۵ تلاش در ۱۵ دقیقه مجاز است.</small>
+                <?php if (!empty($initial_password_pending)): ?>
+                    <p class="initial-password-note">
+                        🔑 اولین ورود: نام کاربری <strong>admin</strong> است و رمز اولیه در فایل
+                        <code class="dir-ltr">data/initial-password.php</code> روی هاست نوشته شده است (با File Manager هاست بازش کنید).
+                        پس از ورود، رمز را عوض می‌کنید و این فایل پاک می‌شود.
+                    </p>
+                <?php endif; ?>
+                <small class="text-muted mt-2 d-block">حداکثر ۵ تلاش ناموفق در ۱۵ دقیقه مجاز است.</small>
             </div>
         </div>
     </div>

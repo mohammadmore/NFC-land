@@ -64,7 +64,7 @@ foreach ($structure['spots'] as $s) {
                 <button type="submit" class="btn btn-sm btn-outline-primary" title="ذخیره">💾</button>
             </form>
             <a class="btn btn-sm btn-secondary" href="<?= e(path_url($base . '/floors/' . $fid . '/plan')) ?>">🗺️ پلان و پین‌ها<?= !empty($f['plan_image']) ? ' (تصویر)' : (!empty($f['sketch_json']) ? ' (کروکی)' : '') ?></a>
-            <form method="POST" action="<?= e(path_url($base . '/floors/' . $fid . '/delete')) ?>" class="inline-form" onsubmit="return confirm('طبقه «<?= e($f['name']) ?>» با همه بخش‌ها، نقطه‌ها و عکس‌هایش حذف شود؟');">
+            <form method="POST" action="<?= e(path_url($base . '/floors/' . $fid . '/delete')) ?>" class="inline-form" data-confirm="طبقه «<?= e($f['name']) ?>» با همه بخش‌ها، نقطه‌ها و عکس‌هایش حذف شود؟">
                 <?= csrf_field() ?>
                 <button type="submit" class="btn btn-sm btn-danger">حذف طبقه</button>
             </form>
@@ -81,7 +81,7 @@ foreach ($structure['spots'] as $s) {
                             <button type="submit" class="btn btn-sm btn-outline-primary" title="ذخیره">💾</button>
                             <span class="text-muted" style="font-size: 0.85rem;"><?= fa_num(count($zSpots)) ?> نقطه</span>
                         </form>
-                        <form method="POST" action="<?= e(path_url($base . '/zones/' . $zid . '/delete')) ?>" class="inline-form" onsubmit="return confirm('بخش «<?= e($z['name']) ?>» با نقطه‌ها و عکس‌هایش حذف شود؟');">
+                        <form method="POST" action="<?= e(path_url($base . '/zones/' . $zid . '/delete')) ?>" class="inline-form" data-confirm="بخش «<?= e($z['name']) ?>» با نقطه‌ها و عکس‌هایش حذف شود؟">
                             <?= csrf_field() ?>
                             <button type="submit" class="btn btn-sm btn-outline-primary">حذف بخش</button>
                         </form>
@@ -103,7 +103,7 @@ foreach ($structure['spots'] as $s) {
                                         </div>
                                     </form>
                                     <?php if ($used === 0): ?>
-                                        <form method="POST" action="<?= e(path_url($base . '/spots/' . $sid . '/delete')) ?>" onsubmit="return confirm('نقطه «<?= e($s['name']) ?>» و عکس‌هایش حذف شود؟');">
+                                        <form method="POST" action="<?= e(path_url($base . '/spots/' . $sid . '/delete')) ?>" data-confirm="نقطه «<?= e($s['name']) ?>» و عکس‌هایش حذف شود؟">
                                             <?= csrf_field() ?>
                                             <button type="submit" class="btn btn-sm btn-danger btn-block">حذف</button>
                                         </form>
@@ -127,7 +127,7 @@ foreach ($structure['spots'] as $s) {
 <?php if (empty($venue_events)): ?>
     <div class="card">
         <div class="card-body">
-            <form method="POST" action="<?= e(path_url($base . '/delete')) ?>" onsubmit="return confirm('محل «<?= e($venue['name']) ?>» با همه طبقات، نقطه‌ها و عکس‌ها برای همیشه حذف شود؟');">
+            <form method="POST" action="<?= e(path_url($base . '/delete')) ?>" data-confirm="محل «<?= e($venue['name']) ?>» با همه طبقات، نقطه‌ها و عکس‌ها برای همیشه حذف شود؟">
                 <?= csrf_field() ?>
                 <button type="submit" class="btn btn-danger">🗑️ حذف کامل این محل</button>
             </form>

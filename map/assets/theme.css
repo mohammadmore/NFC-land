@@ -352,10 +352,73 @@ body.is-scan-view .liquid-bg {
     .card, .print-floor, .plan-box, .print-label { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; background: #fff !important; }
 }
 
-/* موبایل: منوی بالا جمع‌وجورتر */
-@media (max-width: 600px) {
-    .header-nav { gap: 0.15rem; }
-    .nav-link { padding: 0.35rem 0.55rem; font-size: 0.88rem; }
+/* موبایل: منو و تب‌ها در یک ردیف پیمایشی تا محتوای صفحه بالاتر بیاید */
+@media (max-width: 700px) {
+    .app-header { padding: 0.4rem 0.75rem; }
+    .header-container { gap: 0.25rem; flex-wrap: nowrap; }
+    .header-brand { flex-shrink: 0; }
+    .brand-text { display: none; }
+    .header-nav {
+        flex: 1; min-width: 0; flex-wrap: nowrap; gap: 0.1rem;
+        overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+    }
+    .header-nav::-webkit-scrollbar, .nav-tabs::-webkit-scrollbar { display: none; }
+    .nav-link { padding: 0.45rem 0.6rem; font-size: 0.88rem; white-space: nowrap; }
+    .nav-tabs { flex-wrap: nowrap; scrollbar-width: none; -webkit-overflow-scrolling: touch; margin-bottom: 1rem; }
+    .tab-item { padding: 0.6rem 0.75rem; font-size: 0.9rem; flex-shrink: 0; }
+    .app-main { padding: 1rem 0.75rem; }
+    .event-mgmt-header { margin-bottom: 0.9rem; }
+}
+
+/* نام‌های بلند طبقه، بخش و تگ از کارت بیرون نزنند */
+.card-title, .page-title, .field-zone-title, .field-tag-name, .venue-zone, .venue-floor .card-header, .tag-title { overflow-wrap: anywhere; }
+.d-flex-between > * { min-width: 0; }
+.venue-floor .inline-form, .venue-zone .inline-form { flex-wrap: wrap; max-width: 100%; }
+.venue-floor .inline-form input[type=text], .venue-zone .inline-form input[type=text] { flex: 1 1 140px; min-width: 0; }
+
+.alert[hidden] { display: none !important; }
+
+/* کارت پیام و خطا */
+.error-container { display: flex; justify-content: center; padding: 2rem 0; }
+.error-card { width: 100%; max-width: 520px; padding: 2rem 1.5rem; }
+.error-icon { font-size: 2.6rem; line-height: 1.2; }
+.error-title { font-size: 1.35rem; margin: 0.6rem 0; }
+.error-desc { line-height: 1.9; }
+
+.initial-password-note {
+    text-align: right; font-size: 0.88rem; line-height: 1.9; padding: 0.75rem 0.9rem; margin-bottom: 0.75rem;
+    border-radius: 12px; background: rgba(255, 251, 235, 0.85); border: 1px solid #fcd34d; color: #713f12;
+}
+.team-pin { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.12em; margin-inline-end: 0.4rem; }
+
+/* پنجره تأیید ثبت تگ: زمینه تیره (قانون عمومی .modal-box آن را روشن و متن را ناخوانا می‌کرد) */
+.modal-box.glass-modal-box {
+    background: linear-gradient(145deg, rgb(35, 31, 66) 0%, rgb(18, 15, 42) 100%) !important;
+    border-color: rgba(255, 255, 255, 0.22) !important;
+    border-radius: 26px !important;
+}
+.glass-modal-box .modal-header, .glass-modal-box .modal-footer {
+    background: rgba(0, 0, 0, 0.18) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+}
+.glass-modal-box .modal-question { color: #e2e8f0; }
+.modal-pin-group { margin-bottom: 1.25rem; text-align: center; }
+.modal-pin-group[hidden], #teamPickBox[hidden], #lockedTeamBox[hidden] { display: none; }
+.modal-pin-label { display: block; color: #f8fafc; font-weight: 700; margin-bottom: 0.5rem; }
+.form-control.glass-input {
+    background-color: rgba(8, 6, 24, 0.7) !important;
+    border-color: rgba(255, 255, 255, 0.28) !important;
+    color: #f8fafc;
+}
+.modal-pin-input { text-align: center; font-size: 1.5rem; font-weight: 800; letter-spacing: 0.3em; margin-bottom: 0.4rem; }
+.form-control.modal-pin-input.is-invalid { border-color: #f87171 !important; box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.3) !important; }
+.modal-pin-help { display: block; color: #cbd5e1; font-size: 0.8rem; line-height: 1.7; }
+
+/* برگه‌های چاپی روی گوشی */
+@media screen and (max-width: 700px) {
+    body.print-page { padding: 0.5rem; }
+    .print-floor { padding: 0.6rem; overflow-x: auto; }
+    .print-table { min-width: 520px; }
 }
 
 /* جعبه‌های تنظیمات با رنگ ثابت قدیمی (inline) ← شیشه */

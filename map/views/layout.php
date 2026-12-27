@@ -44,7 +44,10 @@ $isPublicView = !empty($body_class) && (strpos($body_class, 'is-scan-view') !== 
                 <?php endif; ?>
                 <a href="<?= e(path_url('/admin/field')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'field') ? 'active' : '' ?>">کار میدانی</a>
                 <a href="<?= e(path_url('/admin/password')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'password') ? 'active' : '' ?>">تغییر رمز</a>
-                <a href="<?= e(path_url('/admin/logout')) ?>" class="nav-link logout-link">خروج (<?= e($adminUser) ?>)</a>
+                <form method="POST" action="<?= e(path_url('/admin/logout')) ?>" class="nav-logout-form">
+                    <?= csrf_field() ?>
+                    <button type="submit" class="nav-link logout-link">خروج (<?= e($adminUser) ?>)</button>
+                </form>
             </nav>
             <?php endif; ?>
         </div>
@@ -92,6 +95,7 @@ $isPublicView = !empty($body_class) && (strpos($body_class, 'is-scan-view') !== 
         </div>
     </footer>
 
+    <script src="<?= e(asset_url('/assets/common.js')) ?>"></script>
     <?php if (isset($extra_scripts) && is_array($extra_scripts)): ?>
         <?php foreach ($extra_scripts as $script): ?>
             <script src="<?= e(asset_url($script)) ?>"></script>

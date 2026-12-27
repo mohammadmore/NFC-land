@@ -24,6 +24,13 @@ document.addEventListener('DOMContentLoaded', function () {
 
     var isSubmitting = false;
     var lastTrigger = null;
+    var pinGroup = document.getElementById('pinGroup');
+    var pinInput = document.getElementById('teamPinInput');
+
+    // رمز تیم فقط وقتی پرسیده می‌شود که این گوشی قبلاً رمز همان تیم را درست وارد نکرده باشد
+    function pinNeeded(teamId) {
+        return !!pinInput && String(teamId) !== pinGroup.getAttribute('data-passed-team');
+    }
 
     function openConfirm(teamId, teamName, trigger) {
         teamIdInput.value = teamId;
@@ -33,7 +40,11 @@ document.addEventListener('DOMContentLoaded', function () {
         lastTrigger = trigger || null;
         confirmModal.style.display = 'flex';
         document.body.classList.add('modal-open');
-        btnConfirmYes.focus();
+        if (pinGroup) {
+            pinGroup.hidden = !pinNeeded(teamId);
+            pinInput.value = '';
+        }
+        (pinNeeded(teamId) ? pinInput : btnConfirmYes).focus();
     }
 
     function closeConfirm() {
@@ -55,6 +66,26 @@ document.addEventListener('DOMContentLoaded', function () {
         e.preventDefault();
         openConfirm(btn.getAttribute('data-team-id'), btn.getAttribute('data-team-name') || '', btn);
     });
+
+    // گوشی‌ای که با رمز به یک تیم وصل شده، می‌تواند تیم دیگری را (با رمز همان تیم) انتخاب کند
+    var btnSwitch = document.getElementById('btnSwitchTeam');
+    if (btnSwitch) {
+        btnSwitch.addEventListener('click', function () {
+            document.getElementById('lockedTeamBox').hidden = true;
+            document.getElementById('teamPickBox').hidden = false;
+            teamIdInput.value = '';
+        });
+    }
+
+    if (pinInput) {
+        pinInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                btnConfirmYes.click();
+            }
+        });
+        pinInput.addEventListener('input', function () { pinInput.classList.remove('is-invalid'); });
+    }
 
     // جلوگیری از ارسال فرم با Enter در کادر جستجو
     claimForm.addEventListener('submit', function (e) {
@@ -106,6 +137,11 @@ document.addEventListener('DOMContentLoaded', function () {
     // تأیید نهایی و ارسال قطعی فرم
     btnConfirmYes.addEventListener('click', function () {
         if (isSubmitting || !teamIdInput.value) return;
+        if (pinNeeded(teamIdInput.value) && !pinInput.value.trim()) {
+            pinInput.classList.add('is-invalid');
+            pinInput.focus();
+            return;
+        }
         isSubmitting = true;
         btnConfirmYes.disabled = true;
         btnConfirmCancel.disabled = true;

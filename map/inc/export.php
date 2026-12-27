@@ -15,11 +15,25 @@ function sanitize_csv_cell($value) {
     if ($str === '') {
         return '';
     }
+    // عدد منفی و کد تگ (فقط حرف و رقم و خط تیره) فرمول نیستند و باید دست‌نخورده بمانند
+    if (preg_match('/^-?\d+(\.\d+)?$/', $str) || preg_match('/^[A-Za-z0-9_-]{22}$/', $str)) {
+        return $str;
+    }
     $firstChar = $str[0];
     if (in_array($firstChar, ['=', '+', '-', '@', "\t", "\r"], true)) {
         return "'" . $str;
     }
     return $str;
+}
+
+function csv_line($out, $cells) {
+    $cells = array_map('sanitize_csv_cell', $cells);
+    // نویسه گریز خالی از PHP 7.4 پشتیبانی می‌شود و در PHP 8.4 تعیین صریح آن لازم است
+    if (PHP_VERSION_ID >= 70400) {
+        fputcsv($out, $cells, ',', '"', '');
+    } else {
+        fputcsv($out, $cells);
+    }
 }
 
 /**
@@ -32,18 +46,19 @@ function sanitize_csv_cell($value) {
 function output_csv($filename, $headers, $rows) {
     send_security_headers();
     header('Content-Type: text/csv; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="' . rawurlencode($filename) . '"');
+    // نام فارسی با filename* (RFC 5987) و یک نام ساده برای مرورگرهای قدیمی
+    header('Content-Disposition: attachment; filename="export.csv"; filename*=UTF-8\'\'' . rawurlencode($filename));
 
     $out = fopen('php://output', 'w');
     // نوشتن BOM یوتی‌اف-۸ برای سازگاری کامل با اکسل و حروف فارسی
     fwrite($out, "\xEF\xBB\xBF");
 
     // نوشتن سطرهای هدر
-    fputcsv($out, array_map('sanitize_csv_cell', $headers));
+    csv_line($out, $headers);
 
     // نوشتن داده‌ها
     foreach ($rows as $row) {
-        fputcsv($out, array_map('sanitize_csv_cell', $row));
+        csv_line($out, $row);
     }
 
     fclose($out);
@@ -199,4 +214,20 @@ function export_tags_csv($pdo, $eventId) {
     $filename = "لینک‌های_تگ‌ها_{$cleanEventName}_{$cleanDate}.csv";
 
     output_csv($filename, $headers, $rows);
+}
+
+/**
+ * خروجی CSV تیم‌ها همراه با رمز هر تیم (برای تحویل رمزها به تیم‌ها)
+ */
+function export_teams_csv($pdo, $event) {
+    require_admin();
+    ensure_team_pins($pdo, $event['id']);
+    $rows = [];
+    $idx = 1;
+    foreach (db_all($pdo, 'SELECT name, pin FROM teams WHERE event_id = :e ORDER BY name ASC', ['e' => (int)$event['id']]) as $tm) {
+        $rows[] = [$idx++, $tm['name'], $tm['pin']];
+    }
+    list($jdate) = get_jalali_date_time_parts(gmdate('Y-m-d H:i:s'));
+    $cleanEventName = preg_replace('/[^\p{L}\p{N}_-]+/u', '_', $event['name']);
+    output_csv('رمز_تیم‌ها_' . $cleanEventName . '_' . str_replace('/', '-', $jdate) . '.csv', ['ردیف', 'تیم', 'رمز تیم'], $rows);
 }

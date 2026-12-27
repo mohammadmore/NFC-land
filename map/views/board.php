@@ -40,8 +40,8 @@ $body_class = 'is-board-view';
                             <tr><td colspan="4" class="text-center text-muted p-4">هنوز تیمی در این رویداد ثبت نشده است.</td></tr>
                         <?php else: ?>
                             <?php foreach ($board as $row): ?>
-                                <tr class="<?= $row['rank'] <= 3 ? 'board-top board-top-' . (int)$row['rank'] : '' ?>">
-                                    <td class="text-center font-bold board-rank"><?= $row['rank'] === 1 ? '🥇' : ($row['rank'] === 2 ? '🥈' : ($row['rank'] === 3 ? '🥉' : fa_num($row['rank']))) ?></td>
+                                <tr class="<?= $row['medal'] !== '' ? 'board-top board-top-' . (int)$row['rank'] : '' ?>">
+                                    <td class="text-center font-bold board-rank"><?= $row['medal'] !== '' ? $row['medal'] : fa_num($row['rank']) ?></td>
                                     <td class="font-bold"><?= e($row['team']) ?></td>
                                     <td class="text-center"><span class="points-badge"><?= fa_num($row['points']) ?></span></td>
                                     <td class="text-center"><?= fa_num($row['tags']) ?></td>

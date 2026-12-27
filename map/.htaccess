@@ -25,7 +25,7 @@ AddDefaultCharset UTF-8
 </IfModule>
 
 # ۵. محافظت از فایل‌های حساس
-<FilesMatch "^(config\.php|config\.sample\.php|\.env.*|\.git.*|composer\..*|package\..*|README\.md|.*\.sqlite.*|\.perms_fixed)$">
+<FilesMatch "^(config\.php|config\.sample\.php|\.env.*|\.git.*|composer\..*|package\..*|README\.md|.*\.sqlite.*|\.perms_fixed|\.user\.ini|\.schema\.lock)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -35,7 +35,20 @@ AddDefaultCharset UTF-8
     </IfModule>
 </FilesMatch>
 
-# ۶. بازنویسی مسیرها (URL Rewriting)
+# ۶. سقف حجم آپلود برای هاست‌هایی که PHP را با mod_php اجرا می‌کنند
+#    (برای PHP-FPM و CGI، فایل .user.ini همین مقدارها را تنظیم می‌کند)
+<IfModule mod_php.c>
+    php_value upload_max_filesize 16M
+    php_value post_max_size 40M
+    php_value max_input_vars 5000
+</IfModule>
+<IfModule mod_php7.c>
+    php_value upload_max_filesize 16M
+    php_value post_max_size 40M
+    php_value max_input_vars 5000
+</IfModule>
+
+# ۷. بازنویسی مسیرها (URL Rewriting)
 <IfModule mod_rewrite.c>
     RewriteEngine On
     # RewriteBase عمداً تنظیم نشده تا برنامه در هر زیرپوشه‌ای (نه فقط /map) کار کند.

@@ -137,7 +137,7 @@ function get_event_claims_by_tags($pdo, $eventId) {
  */
 function delete_claim_and_reorder($pdo, $claimId, $eventId) {
     try {
-        $pdo->beginTransaction();
+        begin_write($pdo);
 
         // یافتن ثبت و اطمینان از تعلق آن به همین رویداد
         $stmt = $pdo->prepare('
@@ -179,7 +179,7 @@ function delete_claim_and_reorder($pdo, $claimId, $eventId) {
  */
 function delete_team_and_reorder($pdo, $teamId, $eventId) {
     try {
-        $pdo->beginTransaction();
+        begin_write($pdo);
 
         $chk = $pdo->prepare('SELECT id FROM teams WHERE id = :id AND event_id = :event_id LIMIT 1');
         $chk->execute(['id' => (int)$teamId, 'event_id' => (int)$eventId]);
@@ -220,7 +220,7 @@ function delete_team_and_reorder($pdo, $teamId, $eventId) {
  */
 function duplicate_event($pdo, $sourceEventId) {
     try {
-        $pdo->beginTransaction();
+        begin_write($pdo);
 
         // رویداد مبدا
         $evStmt = $pdo->prepare('SELECT * FROM events WHERE id = :id LIMIT 1');
@@ -236,8 +236,8 @@ function duplicate_event($pdo, $sourceEventId) {
         $newName = 'کپی از ' . $srcEvent['name'];
         $nowUtc = gmdate('Y-m-d H:i:s');
         $insEv = $pdo->prepare('
-            INSERT INTO events (name, positions_count, show_result_to_scanner, is_active, logo_tint_mode, public_board, board_token, lock_device_team, venue_id, brand_1, brand_2, brand_3, created_at)
-            VALUES (:name, :positions, :show_res, :active, :tint, 0, NULL, :lock_device, :venue_id, :b1, :b2, :b3, :created)
+            INSERT INTO events (name, positions_count, show_result_to_scanner, is_active, logo_tint_mode, public_board, board_token, lock_device_team, require_team_pin, only_placed_tags, venue_id, brand_1, brand_2, brand_3, created_at)
+            VALUES (:name, :positions, :show_res, :active, :tint, 0, NULL, :lock_device, :team_pin, :only_placed, :venue_id, :b1, :b2, :b3, :created)
         ');
         $insEv->execute([
             'name' => str_limit_u($newName, 150),
@@ -246,6 +246,8 @@ function duplicate_event($pdo, $sourceEventId) {
             'active' => $srcEvent['is_active'],
             'tint' => isset($srcEvent['logo_tint_mode']) ? (int)$srcEvent['logo_tint_mode'] : 1,
             'lock_device' => isset($srcEvent['lock_device_team']) ? (int)$srcEvent['lock_device_team'] : 0,
+            'team_pin' => (int)$srcEvent['require_team_pin'],
+            'only_placed' => (int)$srcEvent['only_placed_tags'],
             'venue_id' => !empty($srcEvent['venue_id']) ? (int)$srcEvent['venue_id'] : null,
             'b1' => !empty($srcEvent['brand_1']) ? $srcEvent['brand_1'] : null,
             'b2' => !empty($srcEvent['brand_2']) ? $srcEvent['brand_2'] : null,
@@ -306,11 +308,12 @@ function duplicate_event($pdo, $sourceEventId) {
         $teamsStmt = $pdo->prepare('SELECT name FROM teams WHERE event_id = :event_id ORDER BY id ASC');
         $teamsStmt->execute(['event_id' => $sourceEventId]);
         $teams = $teamsStmt->fetchAll();
-        $insTeam = $pdo->prepare('INSERT INTO teams (event_id, name) VALUES (:eid, :name)');
+        $insTeam = $pdo->prepare('INSERT INTO teams (event_id, name, pin) VALUES (:eid, :name, :pin)');
         foreach ($teams as $tm) {
             $insTeam->execute([
                 'eid' => $newEventId,
                 'name' => $tm['name'],
+                'pin' => generate_team_pin(),
             ]);
         }
 
@@ -349,6 +352,9 @@ function duplicate_event($pdo, $sourceEventId) {
     }
 }
 
+/** سقف حجم فایل لوگو (مگابایت) */
+define('LOGO_MAX_MB', 3);
+
 /**
  * پردازش و ذخیره امن فایل لوگوی آپلودشده
  *
@@ -358,44 +364,17 @@ function duplicate_event($pdo, $sourceEventId) {
  * @return array ['ok' => bool, 'path' => string|null, 'error' => string|null]
  */
 function store_uploaded_logo($file, $eventId) {
-    if (!isset($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) {
-        return ['ok' => false, 'path' => null, 'error' => null];
-    }
-    if ($file['error'] !== UPLOAD_ERR_OK) {
-        return ['ok' => false, 'path' => null, 'error' => 'خطا در بارگذاری فایل لوگو (کد ' . (int)$file['error'] . ').'];
-    }
-    if ($file['size'] > 3 * 1024 * 1024) {
-        return ['ok' => false, 'path' => null, 'error' => 'حجم فایل لوگو نباید بیش از ۳ مگابایت باشد.'];
-    }
-    if (!is_uploaded_file($file['tmp_name'])) {
-        return ['ok' => false, 'path' => null, 'error' => 'فایل ارسالی معتبر نیست.'];
-    }
-
-    $allowed = [
-        IMAGETYPE_PNG => 'png',
-        IMAGETYPE_JPEG => 'jpg',
-    ];
-    if (defined('IMAGETYPE_WEBP')) {
-        $allowed[IMAGETYPE_WEBP] = 'webp';
-    }
-
-    $info = @getimagesize($file['tmp_name']);
-    if ($info === false || !isset($allowed[$info[2]]) || $info[0] < 1 || $info[1] < 1 || $info[0] > 6000 || $info[1] > 6000) {
-        return ['ok' => false, 'path' => null, 'error' => 'فرمت فایل لوگو نامعتبر است. فقط تصاویر PNG، JPG و WEBP مجاز هستند.'];
-    }
-    $ext = $allowed[$info[2]];
-
     $uploadDir = dirname(__DIR__) . '/assets/uploads';
     if (!is_dir($uploadDir)) {
         @mkdir($uploadDir, 0755, true);
     }
-
-    $filename = 'logo_' . (int)$eventId . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
-    if (!move_uploaded_file($file['tmp_name'], $uploadDir . '/' . $filename)) {
-        return ['ok' => false, 'path' => null, 'error' => 'خطا در ذخیره فایل لوگو. لطفاً مجوز نوشتن پوشه assets/uploads را بررسی کنید.'];
+    $base = 'logo_' . (int)$eventId . '_' . bin2hex(random_bytes(8));
+    $res = store_clean_image($file, $uploadDir . '/' . $base, 'فایل لوگو', LOGO_MAX_MB, 1600);
+    if (!$res['ok']) {
+        return ['ok' => false, 'path' => null, 'error' => $res['error']];
     }
-    @chmod($uploadDir . '/' . $filename, 0644);
-    return ['ok' => true, 'path' => 'assets/uploads/' . $filename, 'error' => null];
+    @chmod($uploadDir . '/' . $base . '.' . $res['ext'], 0644);
+    return ['ok' => true, 'path' => 'assets/uploads/' . $base . '.' . $res['ext'], 'error' => null];
 }
 
 /**
@@ -423,7 +402,177 @@ function get_public_leaderboard($pdo, $eventId) {
             'team' => $row['team_name'],
             'points' => (int)$row['total_points'],
             'tags' => (int)$row['tag_count'],
+            // تیم بدون امتیاز مدال نمی‌گیرد
+            'medal' => leaderboard_medal($rank - 1, $row['total_points']),
         ];
     }
     return $rows;
+}
+
+/**
+ * مدال سه رتبه اول (فقط برای تیم‌هایی که امتیاز گرفته‌اند)
+ */
+function leaderboard_medal($rank, $points) {
+    $medals = [1 => '🥇', 2 => '🥈', 3 => '🥉'];
+    return ((int)$points > 0 && isset($medals[(int)$rank])) ? $medals[(int)$rank] : '';
+}
+
+/* ==========================================================================
+   نسخه پشتیبان ثبت‌ها: پیش از پاکسازی ساخته می‌شود و قابل بازگردانی است
+   ========================================================================== */
+
+/** تعداد نسخه‌های پشتیبانی که برای هر رویداد نگه داشته می‌شود */
+define('CLAIM_BACKUPS_KEEP', 20);
+
+/**
+ * ذخیره همه ثبت‌ها و قفل گوشی‌های رویداد (باید داخل تراکنش صدا زده شود)
+ *
+ * @return int تعداد ثبت‌های ذخیره‌شده؛ برای رویداد بدون ثبت چیزی ساخته نمی‌شود
+ */
+function backup_event_claims($pdo, $eventId, $userId, $reason) {
+    $claims = [];
+    foreach (db_all($pdo, 'SELECT cl.tag_id, cl.team_id, cl.`rank` AS claim_rank, cl.created_at FROM claims cl INNER JOIN tags tg ON tg.id = cl.tag_id WHERE tg.event_id = :e ORDER BY cl.tag_id, cl.`rank`', ['e' => (int)$eventId]) as $c) {
+        $claims[] = [(int)$c['tag_id'], (int)$c['team_id'], (int)$c['claim_rank'], $c['created_at']];
+    }
+    if (empty($claims)) {
+        return 0;
+    }
+    $locks = [];
+    foreach (db_all($pdo, 'SELECT device_hash, team_id, created_at FROM device_locks WHERE event_id = :e', ['e' => (int)$eventId]) as $l) {
+        $locks[] = [$l['device_hash'], (int)$l['team_id'], $l['created_at']];
+    }
+    db_run($pdo, 'INSERT INTO claim_backups (event_id, reason, claims_count, payload, created_by, created_at) VALUES (:e, :r, :n, :p, :u, :c)', [
+        'e' => (int)$eventId,
+        'r' => $reason,
+        'n' => count($claims),
+        'p' => json_encode(['claims' => $claims, 'locks' => $locks]),
+        'u' => $userId ? (int)$userId : null,
+        'c' => gmdate('Y-m-d H:i:s'),
+    ]);
+    // نگه داشتن فقط آخرین نسخه‌ها
+    foreach (array_slice(db_all($pdo, 'SELECT id FROM claim_backups WHERE event_id = :e ORDER BY id DESC', ['e' => (int)$eventId]), CLAIM_BACKUPS_KEEP) as $old) {
+        db_run($pdo, 'DELETE FROM claim_backups WHERE id = :id', ['id' => (int)$old['id']]);
+    }
+    return count($claims);
+}
+
+function clear_event_claims($pdo, $eventId) {
+    db_run($pdo, 'DELETE FROM claims WHERE tag_id IN (SELECT id FROM tags WHERE event_id = :e)', ['e' => (int)$eventId]);
+    db_run($pdo, 'DELETE FROM device_locks WHERE event_id = :e', ['e' => (int)$eventId]);
+}
+
+/**
+ * پاکسازی همه ثبت‌های رویداد پس از ساخت نسخه پشتیبان
+ *
+ * @return int تعداد ثبت‌های پاک‌شده
+ */
+function reset_event_claims($pdo, $eventId, $userId) {
+    begin_write($pdo);
+    try {
+        $n = backup_event_claims($pdo, $eventId, $userId, 'reset');
+        clear_event_claims($pdo, $eventId);
+        $pdo->commit();
+    } catch (Exception $ex) {
+        $pdo->rollBack();
+        throw $ex;
+    }
+    return $n;
+}
+
+/**
+ * بازگردانی یک نسخه پشتیبان. وضعیت فعلی هم پیش از جایگزینی پشتیبان گرفته می‌شود تا این کار هم برگشت‌پذیر باشد.
+ *
+ * @return array|null ['restored' => int, 'skipped' => int] یا null اگر نسخه پیدا نشود
+ */
+function restore_event_claims($pdo, $eventId, $backupId, $userId) {
+    begin_write($pdo);
+    try {
+        $backup = db_one($pdo, 'SELECT payload FROM claim_backups WHERE id = :id AND event_id = :e', ['id' => (int)$backupId, 'e' => (int)$eventId]);
+        $data = $backup ? json_decode($backup['payload'], true) : null;
+        if (!is_array($data) || !isset($data['claims'])) {
+            $pdo->rollBack();
+            return null;
+        }
+        backup_event_claims($pdo, $eventId, $userId, 'before_restore');
+        clear_event_claims($pdo, $eventId);
+
+        $tagIds = array_flip(array_column(db_all($pdo, 'SELECT id FROM tags WHERE event_id = :e', ['e' => (int)$eventId]), 'id'));
+        $teamIds = array_flip(array_column(db_all($pdo, 'SELECT id FROM teams WHERE event_id = :e', ['e' => (int)$eventId]), 'id'));
+        $ins = $pdo->prepare('INSERT INTO claims (tag_id, team_id, `rank`, created_at) VALUES (:t, :m, :r, :c)');
+        $nextRank = [];
+        $restored = 0;
+        foreach ($data['claims'] as $c) {
+            // تگ یا تیمی که در این فاصله حذف شده باشد کنار گذاشته و رتبه‌ها پشت‌سرهم بازسازی می‌شوند
+            if (!isset($tagIds[$c[0]], $teamIds[$c[1]])) {
+                continue;
+            }
+            $nextRank[$c[0]] = isset($nextRank[$c[0]]) ? $nextRank[$c[0]] + 1 : 1;
+            $ins->execute(['t' => (int)$c[0], 'm' => (int)$c[1], 'r' => $nextRank[$c[0]], 'c' => $c[3]]);
+            $restored++;
+        }
+        $insLock = $pdo->prepare('INSERT INTO device_locks (event_id, device_hash, team_id, created_at) VALUES (:e, :h, :m, :c)');
+        foreach ($data['locks'] as $l) {
+            if (isset($teamIds[$l[1]])) {
+                $insLock->execute(['e' => (int)$eventId, 'h' => $l[0], 'm' => (int)$l[1], 'c' => $l[2]]);
+            }
+        }
+        // نسخه قدیمی ممکن است جایگاه‌های بیشتری از تنظیم فعلی رویداد داشته باشد
+        if (!empty($nextRank)) {
+            db_run($pdo, 'UPDATE events SET positions_count = :n WHERE id = :e AND positions_count < :n2', ['n' => max($nextRank), 'n2' => max($nextRank), 'e' => (int)$eventId]);
+            seed_color_points($pdo, $eventId, max($nextRank));
+        }
+        $pdo->commit();
+    } catch (Exception $ex) {
+        $pdo->rollBack();
+        throw $ex;
+    }
+    return ['restored' => $restored, 'skipped' => count($data['claims']) - $restored];
+}
+
+/**
+ * دانلود نسخه کامل پایگاه‌داده SQLite (برای بازگردانی، فایل جایگزین data/database.sqlite می‌شود)
+ */
+function download_database_backup($pdo) {
+    if (db_is_mysql($pdo)) {
+        flash_set('info', 'پایگاه‌داده این نصب MySQL است؛ برای نسخه پشتیبان از phpMyAdmin (بخش Export) استفاده کنید.', 'info');
+        redirect_to(path_url('/admin/events'));
+    }
+    $tmp = dirname(sqlite_path()) . '/backup_' . bin2hex(random_bytes(8)) . '.sqlite';
+    // کپی سازگار از پایگاه‌داده در حال کار (بدون نیاز به توقف مسابقه)
+    register_shutdown_function(function () use ($tmp) {
+        if (is_file($tmp)) {
+            @unlink($tmp);
+        }
+    });
+    $pdo->exec('VACUUM INTO ' . $pdo->quote($tmp));
+    @chmod($tmp, 0600);
+    header('Content-Type: application/octet-stream');
+    header('Content-Disposition: attachment; filename="nfc-backup-' . gmdate('Ymd-His') . '.sqlite"');
+    header('Content-Length: ' . filesize($tmp));
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    readfile($tmp);
+    exit;
+}
+
+/**
+ * برداشتن اتصال تگ‌ها و تقسیم کارِ یک رویداد از محل قبلی، هنگام تغییر محل برگزاری
+ *
+ * @return int تعداد تگ‌هایی که باید دوباره نصب شوند
+ */
+function detach_event_from_venue($pdo, $eventId, $userId) {
+    $rows = db_all($pdo, "SELECT id, status FROM tags WHERE event_id = :e AND (spot_id IS NOT NULL OR status IN ('placed', 'verified'))", ['e' => (int)$eventId]);
+    $n = 0;
+    foreach ($rows as $t) {
+        // تگ گم‌شده همچنان گم‌شده می‌ماند؛ فقط نقطه محل قبلی از آن جدا می‌شود
+        $status = $t['status'] === 'missing' ? 'missing' : 'new';
+        db_run($pdo, 'UPDATE tags SET spot_id = NULL, status = :s, placed_at = NULL, placed_by = NULL, verified_at = NULL, verified_by = NULL, collected_at = NULL, collected_by = NULL WHERE id = :id', ['s' => $status, 'id' => (int)$t['id']]);
+        tag_log_add($pdo, (int)$t['id'], $eventId, $userId, 'reset', 'تغییر محل برگزاری رویداد');
+        if ($status === 'new') {
+            $n++;
+        }
+    }
+    db_run($pdo, 'DELETE FROM event_assignments WHERE event_id = :e', ['e' => (int)$eventId]);
+    return $n;
 }

@@ -8,6 +8,52 @@ if (!defined('APP_INIT')) {
 }
 
 /**
+ * یک‌دست‌سازی ورودی‌های درخواست (یک بار در ابتدای برنامه)
+ *
+ * هر فیلد فقط شکل مورد انتظار خود را می‌پذیرد: فیلدهای جدولی آرایه و بقیه رشته هستند.
+ * بدون این کار ورودی‌هایی مثل username[]=x باعث خطای ۵۰۰ می‌شدند.
+ */
+function normalize_request_input() {
+    $arrayFields = ['teams', 'tags', 'colors', 'points', 'floors', 'zones'];
+    $clean = function ($value) use (&$clean) {
+        if (is_array($value)) {
+            return array_map($clean, $value);
+        }
+        $value = str_replace("\0", '', (string)$value);
+        // نویسه‌های خراب UTF-8 حذف می‌شوند (MySQL در غیر این صورت خطا می‌دهد)
+        return (function_exists('mb_check_encoding') && !mb_check_encoding($value, 'UTF-8'))
+            ? mb_convert_encoding($value, 'UTF-8', 'UTF-8')
+            : $value;
+    };
+    foreach ($_POST as $k => $v) {
+        $wantsArray = in_array($k, $arrayFields, true);
+        if ($wantsArray) {
+            $_POST[$k] = is_array($v) ? $clean($v) : [];
+        } else {
+            $_POST[$k] = is_array($v) ? '' : $clean($v);
+        }
+    }
+    foreach ($_GET as $k => $v) {
+        if (is_array($v)) {
+            unset($_GET[$k]);
+        } else {
+            $_GET[$k] = $clean($v);
+        }
+    }
+    foreach ($_COOKIE as $k => $v) {
+        if (is_array($v)) {
+            unset($_COOKIE[$k]);
+        }
+    }
+    // آپلود چندتایی (photo[]) پشتیبانی نمی‌شود
+    foreach ($_FILES as $k => $f) {
+        if (!isset($f['error']) || is_array($f['error'])) {
+            unset($_FILES[$k]);
+        }
+    }
+}
+
+/**
  * پاک‌سازی رشته برای جلوگیری از XSS
  */
 function e($value) {
@@ -38,9 +84,13 @@ function base64url_encode($data) {
 
 /**
  * ساخت کد تصادفی ۲۲ کاراکتری غیرقابل‌حدس برای تگ NFC
+ * (با خط تیره شروع نمی‌شود، چون اکسل چنین مقداری را فرمول تلقی می‌کند)
  */
 function generate_tag_code() {
-    return base64url_encode(random_bytes(16));
+    do {
+        $code = base64url_encode(random_bytes(16));
+    } while ($code[0] === '-');
+    return $code;
 }
 
 /**
@@ -170,6 +220,25 @@ function flash_has($key) {
 }
 
 /**
+ * انتقال به آدرس دیگر و پایان درخواست.
+ *
+ * فرم‌های دارای عکس با fetch ارسال می‌شوند. fetch خودش ریدایرکت را دنبال می‌کند و پیام نتیجه
+ * (flash) در همان درخواست پنهان مصرف می‌شد؛ برای همین در این حالت آدرس مقصد به‌صورت JSON
+ * برمی‌گردد تا خود مرورگر آن را باز کند و پیام دیده شود.
+ */
+function redirect_to($location) {
+    if (is_fetch_request()) {
+        json_response(['redirect' => $location]);
+    }
+    header('Location: ' . $location);
+    exit;
+}
+
+function is_fetch_request() {
+    return isset($_SERVER['HTTP_X_REQUESTED_WITH']) && $_SERVER['HTTP_X_REQUESTED_WITH'] === 'fetch';
+}
+
+/**
  * ارسال هدرهای امنیتی و جلوگیری از کش
  */
 function send_security_headers() {
@@ -179,6 +248,8 @@ function send_security_headers() {
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: no-referrer');
     header('X-Frame-Options: DENY');
+    // فقط اسکریپت‌های فایل‌های خود سامانه اجرا می‌شوند؛ کد تزریق‌شده در متن صفحه اجرا نمی‌شود
+    header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
 }
 
 /**
@@ -281,6 +352,9 @@ function record_rate_limit($pdo, $kind, $key) {
 function show_message_page($statusCode, $title, $text, $icon = 'ℹ️', $link = null, $linkText = null) {
     send_security_headers();
     http_response_code($statusCode);
+    if (is_fetch_request()) {
+        json_response(['error' => $text], $statusCode);
+    }
     render_view('message', [
         'page_title' => $title,
         'message_title' => $title,
@@ -298,6 +372,9 @@ function show_message_page($statusCode, $title, $text, $icon = 'ℹ️', $link =
 function show_404() {
     send_security_headers();
     http_response_code(404);
+    if (is_fetch_request()) {
+        json_response(['error' => 'مورد درخواستی پیدا نشد یا حذف شده است.'], 404);
+    }
     render_view('404', [
         'page_title' => 'صفحه پیدا نشد - ۴۰۴',
     ]);
@@ -310,7 +387,7 @@ function show_404() {
 function get_tag_color_palette($hex) {
     $hex = trim((string)$hex);
     if (!preg_match('/^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $hex)) {
-        $hex = '#eab308'; // پیش‌فرض طلایی جذاب
+        $hex = '#94a3b8'; // تگ بدون رنگ: خاکستری خنثی
     }
     if (strpos($hex, '#') !== 0) {
         $hex = '#' . $hex;
@@ -323,7 +400,7 @@ function get_tag_color_palette($hex) {
     $g = hexdec(substr($hex, 3, 2));
     $b = hexdec(substr($hex, 5, 2));
 
-    // محاسبه رنگ روشن‌تر برای های‌لایت گرادیانت
+    // رنگ روشن‌تر برای های‌لایت گرادیانت
     $rLight = min(255, (int)round($r + (255 - $r) * 0.42));
     $gLight = min(255, (int)round($g + (255 - $g) * 0.42));
     $bLight = min(255, (int)round($b + (255 - $b) * 0.42));
@@ -355,7 +432,7 @@ function get_tag_color_palette($hex) {
  * اعتبارسنجی و یکسان‌سازی کد رنگ هگز (#rrggbb)؛ در صورت نامعتبر بودن مقدار پیش‌فرض برمی‌گردد
  */
 function normalize_hex($hex, $default = '#94a3b8') {
-    $hex = strtolower(trim((string)$hex));
+    $hex = is_array($hex) ? '' : strtolower(trim((string)$hex));
     if (preg_match('/^#?([0-9a-f]{3})$/', $hex, $m)) {
         $h = $m[1];
         return '#' . $h[0] . $h[0] . $h[1] . $h[1] . $h[2] . $h[2];
@@ -377,7 +454,7 @@ function str_len_u($str) {
  * کوتاه‌سازی رشته یونیکد به حداکثر طول مجاز ستون پایگاه‌داده
  */
 function str_limit_u($str, $max) {
-    $str = trim((string)$str);
+    $str = is_array($str) ? '' : trim((string)$str);
     if (function_exists('mb_substr')) {
         return mb_substr($str, 0, $max, 'UTF-8');
     }
@@ -392,6 +469,20 @@ function db_is_mysql($pdo) {
 }
 
 /**
+ * شروع تراکنشی که از همان ابتدا قفل نوشتن را در اختیار دارد.
+ *
+ * در SQLite تراکنشی که اول می‌خواند و بعد می‌نویسد، زیر بار همزمان با خطای
+ * «database is locked» شکست می‌خورد (ارتقای قفل خواندن به نوشتن منتظر نمی‌ماند).
+ * یک نوشتن بی‌اثر در ابتدای تراکنش باعث می‌شود درخواست در صف بماند.
+ */
+function begin_write($pdo) {
+    $pdo->beginTransaction();
+    if (!db_is_mysql($pdo)) {
+        $pdo->exec("UPDATE app_meta SET value = value WHERE name = 'schema_version'");
+    }
+}
+
+/**
  * گرفتن قفل نوشتن روی ردیف تگ داخل تراکنش جاری.
  *
  * MySQL: با SELECT ... FOR UPDATE ردیف قفل می‌شود.
@@ -400,14 +491,14 @@ function db_is_mysql($pdo) {
  */
 function lock_tag_row($pdo, $tagId) {
     if (db_is_mysql($pdo)) {
-        $stmt = $pdo->prepare('SELECT id, color_id FROM tags WHERE id = :id FOR UPDATE');
+        $stmt = $pdo->prepare('SELECT id, color_id, status FROM tags WHERE id = :id FOR UPDATE');
         $stmt->execute(['id' => (int)$tagId]);
         $row = $stmt->fetch();
         $stmt->closeCursor();
         return $row;
     }
     $pdo->prepare('UPDATE tags SET id = id WHERE id = :id')->execute(['id' => (int)$tagId]);
-    $stmt = $pdo->prepare('SELECT id, color_id FROM tags WHERE id = :id');
+    $stmt = $pdo->prepare('SELECT id, color_id, status FROM tags WHERE id = :id');
     $stmt->execute(['id' => (int)$tagId]);
     $row = $stmt->fetch();
     $stmt->closeCursor();
@@ -473,6 +564,77 @@ function generate_board_token() {
     return base64url_encode(random_bytes(16));
 }
 
+/* ==========================================================================
+   رمز تیم (اختیاری): جلوی ثبت تگ به نام تیم‌های دیگر را می‌گیرد
+   ========================================================================== */
+
+/**
+ * رمز ۶ رقمی تیم
+ */
+function generate_team_pin() {
+    return (string)random_int(100000, 999999);
+}
+
+/**
+ * ساخت رمز برای تیم‌هایی از رویداد که هنوز رمز ندارند
+ */
+function ensure_team_pins($pdo, $eventId) {
+    $up = $pdo->prepare('UPDATE teams SET pin = :p WHERE id = :id');
+    foreach (db_all($pdo, "SELECT id FROM teams WHERE event_id = :e AND (pin IS NULL OR pin = '')", ['e' => (int)$eventId]) as $tm) {
+        $up->execute(['p' => generate_team_pin(), 'id' => (int)$tm['id']]);
+    }
+}
+
+/**
+ * تبدیل ارقام فارسی و عربی به انگلیسی و حذف هر چیز غیر از رقم
+ */
+function normalize_digits($str) {
+    $str = str_replace(['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'], ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], (string)$str);
+    $str = str_replace(['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'], ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], $str);
+    return preg_replace('/\D+/', '', $str);
+}
+
+function team_pass_signature($pdo, $eventId, $team) {
+    return hash_hmac('sha256', 'team-pin|' . (int)$eventId . '|' . (int)$team['id'] . '|' . $team['pin'], app_secret($pdo));
+}
+
+/**
+ * تیمی که این گوشی رمز آن را قبلاً درست وارد کرده است (کوکی امضاشده؛ با تغییر رمز تیم باطل می‌شود)
+ *
+ * @return array|null ردیف تیم
+ */
+function get_pin_passed_team($pdo, $eventId) {
+    $name = 'nfc_team_' . (int)$eventId;
+    if (empty($_COOKIE[$name]) || !preg_match('/^(\d+)\.([0-9a-f]{64})$/', $_COOKIE[$name], $m)) {
+        return null;
+    }
+    $team = db_one($pdo, 'SELECT id, name, pin FROM teams WHERE id = :id AND event_id = :e', ['id' => (int)$m[1], 'e' => (int)$eventId]);
+    return ($team && $team['pin'] !== null && hash_equals(team_pass_signature($pdo, $eventId, $team), $m[2])) ? $team : null;
+}
+
+function set_pin_passed_team($pdo, $eventId, $team) {
+    set_app_cookie('nfc_team_' . (int)$eventId, (int)$team['id'] . '.' . team_pass_signature($pdo, $eventId, $team), time() + 30 * 86400);
+}
+
+/**
+ * تنظیم کوکی HttpOnly محدود به مسیر برنامه
+ */
+function set_app_cookie($name, $value, $expires) {
+    $path = defined('BASE_PATH') && BASE_PATH !== '' ? BASE_PATH : '/';
+    if (PHP_VERSION_ID >= 70300) {
+        setcookie($name, $value, [
+            'expires' => $expires,
+            'path' => $path,
+            'secure' => is_ssl(),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    } else {
+        setcookie($name, $value, $expires, $path . '; samesite=Lax', '', is_ssl(), true);
+    }
+    $_COOKIE[$name] = $value;
+}
+
 /**
  * شناسه ماندگار دستگاه (گوشی) برای قابلیت «قفل گوشی روی تیم»
  *
@@ -490,19 +652,7 @@ function get_device_id($createIfMissing = false) {
         return null;
     }
     $id = base64url_encode(random_bytes(16));
-    $path = defined('BASE_PATH') && BASE_PATH !== '' ? BASE_PATH : '/';
-    if (PHP_VERSION_ID >= 70300) {
-        setcookie($name, $id, [
-            'expires' => time() + 180 * 86400,
-            'path' => $path,
-            'secure' => is_ssl(),
-            'httponly' => true,
-            'samesite' => 'Lax',
-        ]);
-    } else {
-        setcookie($name, $id, time() + 180 * 86400, $path . '; samesite=Lax', '', is_ssl(), true);
-    }
-    $_COOKIE[$name] = $id;
+    set_app_cookie($name, $id, time() + 180 * 86400);
     return $id;
 }
 
@@ -533,6 +683,90 @@ function get_device_lock($pdo, $eventId, $deviceId) {
     $row = $stmt->fetch();
     $stmt->closeCursor();
     return $row ?: null;
+}
+
+/* ==========================================================================
+   فرم‌های جدولی بزرگ
+   PHP فیلدهای بیشتر از max_input_vars (پیش‌فرض ۱۰۰۰) را بی‌صدا دور می‌ریزد. برای همین
+   مرورگر فقط ردیف‌های تغییرکرده را در یک فیلد JSON می‌فرستد، و آخرین فیلد فرم (form_end)
+   نشان می‌دهد که فرم کامل رسیده است.
+   ========================================================================== */
+
+/**
+ * اگر فرم ناقص رسیده باشد، چیزی ذخیره نمی‌شود و کاربر باخبر می‌شود
+ */
+function require_complete_form($backUrl) {
+    if (empty($_POST['form_end'])) {
+        flash_set('error', 'فرم کامل به سرور نرسید (تعداد ردیف‌ها از سقف max_input_vars هاست بیشتر است) و چیزی ذخیره نشد. صفحه را تازه کنید و دوباره تلاش کنید.', 'error');
+        redirect_to($backUrl);
+    }
+}
+
+/**
+ * ردیف‌های ارسالی یک جدول: [شناسه => [فیلد => مقدار]]
+ */
+function bulk_rows($field, $backUrl) {
+    if (isset($_POST['rows_json']) && $_POST['rows_json'] !== '') {
+        $rows = json_decode($_POST['rows_json'], true);
+        return is_array($rows) ? $rows : [];
+    }
+    require_complete_form($backUrl);
+    return isset($_POST[$field]) ? $_POST[$field] : [];
+}
+
+/* ==========================================================================
+   محدودیت واقعی حجم آپلود (کمترین مقدار بین سقف برنامه و تنظیمات PHP سرور)
+   ========================================================================== */
+
+function ini_bytes($name) {
+    $v = trim((string)ini_get($name));
+    $n = (float)$v;
+    switch (strtolower(substr($v, -1))) {
+        case 'g': $n *= 1024;
+            // no break
+        case 'm': $n *= 1024;
+            // no break
+        case 'k': $n *= 1024;
+    }
+    return (int)$n;
+}
+
+/**
+ * سقف واقعی حجم یک فایل بر حسب بایت
+ */
+function upload_limit($appMaxMb) {
+    $limits = [$appMaxMb * 1024 * 1024];
+    foreach (['upload_max_filesize', 'post_max_size'] as $k) {
+        $b = ini_bytes($k);
+        if ($b > 0) {
+            $limits[] = $b;
+        }
+    }
+    return min($limits);
+}
+
+/**
+ * نمایش حجم به مگابایت با ارقام فارسی
+ */
+function fa_mb($bytes) {
+    $mb = $bytes / 1048576;
+    return fa_num($mb >= 10 || abs($mb - round($mb)) < 0.05 ? (string)round($mb) : number_format($mb, 1, '٫', ''));
+}
+
+/**
+ * پیام قابل فهم برای خطاهای آپلود PHP
+ */
+function upload_error_text($code, $what, $limitBytes) {
+    if (in_array((int)$code, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+        return 'حجم ' . $what . ' بیش از حد مجاز است (حداکثر ' . fa_mb($limitBytes) . ' مگابایت).';
+    }
+    if ((int)$code === UPLOAD_ERR_PARTIAL) {
+        return 'ارسال ' . $what . ' نیمه‌کاره ماند؛ اتصال اینترنت را بررسی و دوباره تلاش کنید.';
+    }
+    if ((int)$code === UPLOAD_ERR_NO_FILE) {
+        return $what . ' انتخاب نشده است.';
+    }
+    return 'سرور نتوانست ' . $what . ' را ذخیره کند (کد ' . (int)$code . '). با پشتیبانی هاست تماس بگیرید.';
 }
 
 /**

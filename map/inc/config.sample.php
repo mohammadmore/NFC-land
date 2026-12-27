@@ -20,8 +20,8 @@ define('DB_PATH', __DIR__ . '/../data/database.sqlite');
 
 // تنظیمات پایگاه‌داده MySQL / MariaDB (در صورت تنظیم DB_DRIVER روی 'mysql')
 define('DB_HOST', 'localhost');
-define('DB_NAME', 'asvashop_nfc_map');
-define('DB_USER', 'asvashop_nfc_user');
+define('DB_NAME', 'YourDatabaseName');
+define('DB_USER', 'YourDatabaseUser');
 define('DB_PASS', 'YourStrongPasswordHere');
 define('DB_PORT', 3306);
 define('DB_CHARSET', 'utf8mb4');
@@ -29,8 +29,15 @@ define('DB_CHARSET', 'utf8mb4');
 // ==========================================
 // ۲. تنظیمات مسیردهی و دامنه
 // ==========================================
-// آدرس اصلی بدون اسلش انتهایی (اگر خالی بماند، از روی دامنه درخواست تشخیص داده می‌شود)
-define('BASE_URL', 'https://studio.asvashop.com');
+// آدرس اصلی بدون اسلش انتهایی، مثلاً 'https://example.com' (لینک تگ‌ها با همین آدرس ساخته می‌شود).
+// اگر خالی بماند، از دامنه‌ای که پنل با آن باز شده تشخیص داده می‌شود.
+define('BASE_URL', '');
+
+// انتقال بازدیدهای HTTP به HTTPS:
+//   'auto'  پس از اولین ورود موفق مدیر با HTTPS خودکار روشن می‌شود (پیشنهادی)
+//   true    همیشه روشن (فقط وقتی گواهی SSL نصب است)
+//   false   خاموش
+define('FORCE_HTTPS', 'auto');
 
 // پیشوند مسیر URL برنامه (زیرپوشه وب‌سایت). به صورت خودکار از محل نصب تشخیص داده می‌شود؛
 // در صورت نیاز می‌توانید آن را دستی مثلاً روی '/map' تنظیم کنید.

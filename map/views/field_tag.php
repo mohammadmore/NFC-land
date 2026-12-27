@@ -128,10 +128,12 @@ $actionBase = path_url('/admin/field/tag/' . (int)$tag['id']);
                     <div class="field-warn">این تگ هنوز نصب نشده است. حالت «نصب» را انتخاب کنید و محل آن را ثبت کنید.</div>
                 <?php elseif ($status === 'verified'): ?>
                     <div class="field-done">✔️ تأییدشده<?= $tag['verified_at'] ? ' (' . e(format_jalali($tag['verified_at'])) . ' توسط ' . e($fmtUser($tag['verified_by_name'], $tag['verified_by_display'])) . ')' : '' ?></div>
+                <?php elseif ($status === 'collected'): ?>
+                    <div class="field-warn">این تگ جمع‌آوری شده است. اگر دوباره نصب شده، در حالت «نصب» محل آن را ثبت کنید.</div>
                 <?php else: ?>
                     <form method="POST" action="<?= e($actionBase . '/verify') ?>">
                         <?= csrf_field() ?><?= $returnField ?>
-                        <button type="submit" class="btn btn-success btn-lg btn-block field-big-btn">✔️ تأیید: تگ سالم و در جای خود است</button>
+                        <button type="submit" class="btn btn-success btn-lg btn-block field-big-btn"><?= $status === 'missing' ? '✔️ پیدا شد: تگ سالم و در جای خود است' : '✔️ تأیید: تگ سالم و در جای خود است' ?></button>
                     </form>
                 <?php endif; ?>
             </div>
@@ -295,7 +297,7 @@ $actionBase = path_url('/admin/field/tag/' . (int)$tag['id']);
                         <li><strong>با تگ رزرو (همه گوشی‌ها):</strong> یک تگ رایت‌شده و استفاده‌نشده از همین رویداد را لمس کنید و در بخش «جایگزین تگ خراب» آن، همین تگ را انتخاب کنید.</li>
                         <li><strong>با کد جدید (نیاز به رایت):</strong> کد این تگ عوض می‌شود و تگ فعلی فوراً باطل می‌شود؛ لینک جدید باید روی یک تگ نو رایت شود.</li>
                     </ol>
-                    <form method="POST" action="<?= e($actionBase . '/replace-code') ?>" onsubmit="return confirm('کد این تگ عوض شود؟ تگ فیزیکی فعلی دیگر کار نخواهد کرد.');">
+                    <form method="POST" action="<?= e($actionBase . '/replace-code') ?>" data-confirm="کد این تگ عوض شود؟ تگ فیزیکی فعلی دیگر کار نخواهد کرد.">
                         <?= csrf_field() ?><?= $returnField ?>
                         <button type="submit" class="btn btn-outline-primary btn-block">🔁 ساخت کد جدید برای رایت روی تگ نو</button>
                     </form>
@@ -310,7 +312,7 @@ $actionBase = path_url('/admin/field/tag/' . (int)$tag['id']);
                 <summary class="card-header"><h2 class="card-title" style="display: inline;">♻️ جایگزین تگ خراب (استفاده به‌عنوان تگ رزرو)</h2></summary>
                 <div class="card-body">
                     <p style="font-size: 0.9rem;">این تگ هنوز نصب نشده است. اگر یکی از تگ‌های نصب‌شده خراب یا گم شده، آن را انتخاب کنید: این تگ جای آن را می‌گیرد (با همان محل، ثبت‌ها و امتیازها) و تگ قبلی باطل می‌شود.</p>
-                    <form method="POST" action="<?= e($actionBase . '/adopt') ?>" onsubmit="return confirm('این تگ جایگزین تگ انتخاب‌شده شود؟ تگ قبلی باطل خواهد شد.');">
+                    <form method="POST" action="<?= e($actionBase . '/adopt') ?>" data-confirm="این تگ جایگزین تگ انتخاب‌شده شود؟ تگ قبلی باطل خواهد شد.">
                         <?= csrf_field() ?><?= $returnField ?>
                         <div class="form-group">
                             <select name="target_tag_id" class="form-control form-select" required>
@@ -345,15 +347,15 @@ $actionBase = path_url('/admin/field/tag/' . (int)$tag['id']);
                     <a class="btn btn-sm btn-secondary" href="<?= e(path_url('/' . $tag['code']) . '?as=player') ?>">👁️ باز کردن به‌عنوان شرکت‌کننده</a>
                     <a class="btn btn-sm btn-secondary" href="<?= e(path_url('/admin/events/' . (int)$tag['event_id'] . '?tab=tags')) ?>">مدیریت تگ‌های رویداد</a>
                     <?php if ($status !== 'missing'): ?>
-                        <form method="POST" action="<?= e($actionBase . '/missing') ?>" class="inline-form" onsubmit="return confirm('این تگ گم‌شده ثبت شود؟');">
+                        <form method="POST" action="<?= e($actionBase . '/missing') ?>" class="inline-form" data-confirm="این تگ گم‌شده ثبت شود؟">
                             <?= csrf_field() ?><?= $returnField ?>
                             <button type="submit" class="btn btn-sm btn-danger">ثبت گم‌شده</button>
                         </form>
                     <?php endif; ?>
-                    <?php if ($spot): ?>
-                        <form method="POST" action="<?= e($actionBase . '/unassign') ?>" class="inline-form" onsubmit="return confirm('محل این تگ حذف شود و به «آماده نصب» برگردد؟ (نقطه و عکس‌هایش باقی می‌مانند)');">
+                    <?php if ($spot || in_array($status, ['missing', 'collected'], true)): ?>
+                        <form method="POST" action="<?= e($actionBase . '/unassign') ?>" class="inline-form" data-confirm="<?= $spot ? 'محل این تگ حذف شود و به «آماده نصب» برگردد؟ (نقطه و عکس‌هایش باقی می‌مانند)' : 'این تگ به «آماده نصب» برگردد؟' ?>">
                             <?= csrf_field() ?><?= $returnField ?>
-                            <button type="submit" class="btn btn-sm btn-outline-primary">حذف محل نصب</button>
+                            <button type="submit" class="btn btn-sm btn-outline-primary"><?= $spot ? 'حذف محل نصب' : 'بازگشت به آماده نصب' ?></button>
                         </form>
                     <?php endif; ?>
                 </div>

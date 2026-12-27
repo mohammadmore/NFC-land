@@ -179,9 +179,9 @@ function handle_field_routes($pdo, $adminPath, $me) {
         if (array_key_exists($m, field_modes())) {
             $_SESSION['field_mode'] = $m;
         }
-        $ret = isset($_POST['return']) && preg_match('#^/[A-Za-z0-9_/\-]*$#', $_POST['return']) ? $_POST['return'] : path_url('/admin/field');
-        header('Location: ' . $ret);
-        exit;
+        // فقط مسیر داخلی؛ آدرسی مثل //example.com پذیرفته نمی‌شود
+        $ret = isset($_POST['return']) && preg_match('#^/(?!/)[A-Za-z0-9_/\-]*$#', $_POST['return']) ? $_POST['return'] : path_url('/admin/field');
+        redirect_to($ret);
     }
 
     // ساخت سریع طبقه یا بخش حین نصب (پاسخ JSON تا عکس‌های انتخاب‌شده از دست نروند)
@@ -224,22 +224,27 @@ function handle_field_routes($pdo, $adminPath, $me) {
             $left = $pdo->prepare("SELECT id FROM tags WHERE event_id = :e AND status IN ('placed', 'verified')");
             $left->execute(['e' => $eid]);
             $ids = $left->fetchAll(PDO::FETCH_COLUMN);
-            foreach ($ids as $lid) {
-                $pdo->prepare("UPDATE tags SET status = 'missing' WHERE id = :id")->execute(['id' => (int)$lid]);
-                tag_log_add($pdo, (int)$lid, $eid, (int)$me['id'], 'missing', 'پایان جمع‌آوری');
+            begin_write($pdo);
+            try {
+                foreach ($ids as $lid) {
+                    $pdo->prepare("UPDATE tags SET status = 'missing' WHERE id = :id")->execute(['id' => (int)$lid]);
+                    tag_log_add($pdo, (int)$lid, $eid, (int)$me['id'], 'missing', 'پایان جمع‌آوری');
+                }
+                $pdo->commit();
+            } catch (Exception $ex) {
+                $pdo->rollBack();
+                throw $ex;
             }
             flash_set(count($ids) ? 'warning' : 'success', count($ids) ? fa_num(count($ids)) . ' تگ جمع‌آوری‌نشده به‌عنوان «گم‌شده» ثبت شد.' : 'همه تگ‌ها جمع‌آوری شده‌اند. 🎉', count($ids) ? 'warning' : 'success');
         }
-        header('Location: ' . path_url('/admin/field/event/' . (int)$em[1] . '?filter=missing'));
-        exit;
+        redirect_to(path_url('/admin/field/event/' . (int)$em[1] . '?filter=missing'));
     }
 
     // تقسیم کار بین نصاب‌ها و گزارش فعالیت (فقط مدیر)
     if (preg_match('#^field/event/(\d+)/team(/save)?$#', $adminPath, $em)) {
         if (!$isAdmin) {
             flash_set('warning', 'این بخش فقط برای مدیران در دسترس است.', 'warning');
-            header('Location: ' . path_url('/admin/field'));
-            exit;
+            redirect_to(path_url('/admin/field'));
         }
         if (!empty($em[2])) {
             if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -247,8 +252,7 @@ function handle_field_routes($pdo, $adminPath, $me) {
             }
             require_csrf();
             field_save_assignment($pdo, (int)$em[1]);
-            header('Location: ' . path_url('/admin/field/event/' . (int)$em[1] . '/team'));
-            exit;
+            redirect_to(path_url('/admin/field/event/' . (int)$em[1] . '/team'));
         }
         field_render_team_page($pdo, (int)$em[1]);
     }
@@ -283,8 +287,7 @@ function handle_field_routes($pdo, $adminPath, $me) {
 
         if (in_array($action, ['missing', 'unassign'], true) && !$isAdmin) {
             flash_set('error', 'این عملیات فقط برای مدیران مجاز است.', 'error');
-            header('Location: ' . $back);
-            exit;
+            redirect_to($back);
         }
 
         if ($action === 'place') {
@@ -316,13 +319,7 @@ function handle_field_routes($pdo, $adminPath, $me) {
                 }
             }
         } elseif ($action === 'verify') {
-            if (empty($tag['spot_id'])) {
-                flash_set('error', 'ابتدا محل نصب این تگ را ثبت کنید.', 'error');
-            } else {
-                $pdo->prepare("UPDATE tags SET status = 'verified', verified_at = :n, verified_by = :u WHERE id = :id")->execute(['n' => $now, 'u' => $uid, 'id' => $tagId]);
-                tag_log_add($pdo, $tagId, $eventId, $uid, 'verified');
-                flash_set('success', '✔️ تگ «' . $tag['name'] . '» تأیید شد.', 'success');
-            }
+            field_action_verify($pdo, $tag, $uid, $now);
         } elseif ($action === 'collect') {
             if ($tag['status'] === 'collected') {
                 flash_set('info', 'این تگ قبلاً جمع‌آوری شده است.', 'info');
@@ -338,52 +335,122 @@ function handle_field_routes($pdo, $adminPath, $me) {
         } elseif ($action === 'replace-code') {
             // تگ خراب: کد جدید برای همین تگ (ثبت‌ها و محل حفظ می‌شوند). کد قبلی فوراً باطل می‌شود.
             $newCode = generate_unique_tag_code($pdo);
-            $pdo->prepare('UPDATE tags SET code = :c WHERE id = :id')->execute(['c' => $newCode, 'id' => $tagId]);
-            tag_log_add($pdo, $tagId, $eventId, $uid, 'replaced_code');
+            begin_write($pdo);
+            try {
+                field_swap_code($pdo, $tag, $newCode);
+                tag_log_add($pdo, $tagId, $eventId, $uid, 'replaced_code');
+                $pdo->commit();
+            } catch (Exception $ex) {
+                $pdo->rollBack();
+                throw $ex;
+            }
             $_SESSION['field_replaced_tag'] = $tagId;
-            flash_set('success', 'کد جدید ساخته شد و تگ قبلی باطل شد. لینک جدید را روی یک تگ نو رایت کنید و در همین نقطه نصب کنید.', 'success');
-            header('Location: ' . path_url('/admin/field/tag/' . $tagId));
-            exit;
+            flash_set('success', 'کد جدید ساخته شد و تگ قبلی باطل شد. لینک جدید را روی یک تگ نو رایت و در همین نقطه نصب کنید؛ تأیید آن باید دوباره انجام شود.', 'success');
+            redirect_to(path_url('/admin/field/tag/' . $tagId));
         } elseif ($action === 'adopt') {
             // تگ رزرو (رایت‌شده و استفاده‌نشده) جایگزین تگ خراب می‌شود: کد تگ رزرو به تگ خراب منتقل می‌شود
             // تا ثبت‌ها، امتیازها و محل تگ خراب حفظ شوند؛ ردیف تگ رزرو حذف می‌شود.
             $target = field_get_tag($pdo, 'id', isset($_POST['target_tag_id']) ? (int)$_POST['target_tag_id'] : 0);
-            $cc = $pdo->prepare('SELECT COUNT(*) FROM claims WHERE tag_id = :t');
-            $cc->execute(['t' => $tagId]);
-            $reserveClaims = (int)$cc->fetchColumn();
-            $cc->closeCursor();
+            $reserveClaims = (int)db_val($pdo, 'SELECT COUNT(*) FROM claims WHERE tag_id = :t', ['t' => $tagId]);
             if (!$target || (int)$target['event_id'] !== $eventId || (int)$target['id'] === $tagId) {
                 flash_set('error', 'تگ خراب را از فهرست انتخاب کنید.', 'error');
             } elseif ($tag['status'] !== 'new' || !empty($tag['spot_id']) || $reserveClaims > 0) {
                 flash_set('error', 'فقط تگی که هنوز نصب نشده و ثبتی ندارد می‌تواند به‌عنوان تگ رزرو جایگزین شود.', 'error');
             } else {
-                $pdo->beginTransaction();
+                begin_write($pdo);
                 try {
                     $code = $tag['code'];
                     $pdo->prepare('DELETE FROM tags WHERE id = :id')->execute(['id' => $tagId]);
-                    $pdo->prepare('UPDATE tags SET code = :c WHERE id = :id')->execute(['c' => $code, 'id' => (int)$target['id']]);
+                    field_swap_code($pdo, $target, $code);
                     tag_log_add($pdo, (int)$target['id'], $eventId, $uid, 'replaced_reserve', 'تگ رزرو «' . $tag['name'] . '»');
                     $pdo->commit();
                 } catch (Exception $ex) {
                     $pdo->rollBack();
                     throw $ex;
                 }
-                flash_set('success', '♻️ این تگ اکنون جایگزین «' . $target['name'] . '» است (ثبت‌ها و محل آن حفظ شد). آن را در همان نقطه نصب کنید و تگ خراب را بردارید.', 'success');
-                header('Location: ' . path_url('/' . $code));
-                exit;
+                flash_set('success', '♻️ این تگ اکنون جایگزین «' . $target['name'] . '» است (ثبت‌ها و محل آن حفظ شد). آن را در همان نقطه نصب کنید و تگ خراب را بردارید؛ تأیید نصب باید دوباره انجام شود.', 'success');
+                redirect_to(path_url('/' . $code));
             }
         } elseif ($action === 'unassign') {
-            $pdo->prepare("UPDATE tags SET spot_id = NULL, status = 'new', placed_at = NULL, placed_by = NULL, verified_at = NULL, verified_by = NULL WHERE id = :id")->execute(['id' => $tagId]);
+            $pdo->prepare("UPDATE tags SET spot_id = NULL, status = 'new', placed_at = NULL, placed_by = NULL, verified_at = NULL, verified_by = NULL, collected_at = NULL, collected_by = NULL WHERE id = :id")->execute(['id' => $tagId]);
             tag_log_add($pdo, $tagId, $eventId, $uid, 'unassigned');
-            flash_set('success', 'محل تگ حذف شد و تگ به حالت «آماده نصب» برگشت. (نقطه و عکس‌هایش برای استفاده بعدی باقی ماندند.)', 'success');
+            flash_set('success', !empty($tag['spot_id']) ? 'محل تگ حذف شد و تگ به حالت «آماده نصب» برگشت. (نقطه و عکس‌هایش برای استفاده بعدی باقی ماندند.)' : 'تگ به حالت «آماده نصب» برگشت.', 'success');
         }
 
-        header('Location: ' . $back);
-        exit;
+        redirect_to($back);
     }
 
     show_404();
     return true;
+}
+
+/**
+ * تگ فعال دیگری که در همین رویداد روی این نقطه نصب است
+ *
+ * @return string|null نام تگ
+ */
+function field_spot_occupant($pdo, $spotId, $eventId, $exceptTagId) {
+    return db_val($pdo, "SELECT name FROM tags WHERE spot_id = :s AND event_id = :e AND id <> :t AND status IN ('placed', 'verified') LIMIT 1", ['s' => (int)$spotId, 'e' => (int)$eventId, 't' => (int)$exceptTagId]);
+}
+
+/**
+ * قفل نقطه داخل تراکنش، تا دو نصاب همزمان دو تگ را در یک نقطه ثبت نکنند (SQLite خودش سریالی است)
+ */
+function lock_spot_row($pdo, $spotId) {
+    if (db_is_mysql($pdo)) {
+        db_val($pdo, 'SELECT id FROM spots WHERE id = :s FOR UPDATE', ['s' => (int)$spotId]);
+    }
+}
+
+/**
+ * نوشتن کد جدید روی یک تگ. تگ فیزیکی عوض شده است، پس تأیید قبلی دیگر معتبر نیست.
+ */
+function field_swap_code($pdo, $tag, $code) {
+    $status = $tag['status'];
+    $spotId = !empty($tag['spot_id']) ? (int)$tag['spot_id'] : null;
+    if (in_array($status, ['verified', 'missing'], true)) {
+        // تگ گم‌شده‌ای که جای آن را تگ دیگری گرفته است، به «آماده نصب» برمی‌گردد
+        if ($spotId !== null && field_spot_occupant($pdo, $spotId, $tag['event_id'], $tag['id']) !== null) {
+            $spotId = null;
+        }
+        $status = $spotId !== null ? 'placed' : 'new';
+    }
+    db_run($pdo, 'UPDATE tags SET code = :c, status = :s, spot_id = :sp, verified_at = NULL, verified_by = NULL WHERE id = :id', ['c' => $code, 's' => $status, 'sp' => $spotId, 'id' => (int)$tag['id']]);
+}
+
+/**
+ * تأیید نصب تگ. تگ گم‌شده‌ای که پیدا شده هم با تأیید به مسابقه برمی‌گردد، اگر جای آن خالی باشد.
+ */
+function field_action_verify($pdo, $tag, $userId, $now) {
+    $tagId = (int)$tag['id'];
+    if (empty($tag['spot_id'])) {
+        flash_set('error', 'ابتدا محل نصب این تگ را ثبت کنید.', 'error');
+        return;
+    }
+    begin_write($pdo);
+    try {
+        lock_spot_row($pdo, $tag['spot_id']);
+        $status = db_val($pdo, 'SELECT status FROM tags WHERE id = :id', ['id' => $tagId]);
+        $other = field_spot_occupant($pdo, $tag['spot_id'], $tag['event_id'], $tagId);
+        if (!in_array($status, ['placed', 'verified', 'missing'], true)) {
+            $error = 'این تگ در حال حاضر نصب نیست. ابتدا نصب آن را ثبت کنید.';
+        } elseif ($other !== null) {
+            $error = 'در این نقطه اکنون تگ «' . $other . '» نصب است. ابتدا آن را جمع‌آوری کنید یا این تگ را در نقطه دیگری نصب کنید.';
+        } else {
+            $error = null;
+            db_run($pdo, "UPDATE tags SET status = 'verified', verified_at = :n, verified_by = :u WHERE id = :id", ['n' => $now, 'u' => $userId, 'id' => $tagId]);
+            tag_log_add($pdo, $tagId, $tag['event_id'], $userId, 'verified');
+        }
+        $pdo->commit();
+    } catch (Exception $ex) {
+        $pdo->rollBack();
+        throw $ex;
+    }
+    if ($error !== null) {
+        flash_set('error', $error, 'error');
+    } else {
+        flash_set('success', '✔️ تگ «' . $tag['name'] . '» تأیید شد.', 'success');
+    }
 }
 
 /**
@@ -393,7 +460,8 @@ function handle_field_routes($pdo, $adminPath, $me) {
  */
 function field_store_photos($pdo, $spot, $replace) {
     $saved = 0;
-    foreach (['near', 'wide'] as $kind) {
+    $errors = [];
+    foreach (['near' => 'نزدیک', 'wide' => 'باز'] as $kind => $label) {
         $f = isset($_FILES['photo_' . $kind]) ? $_FILES['photo_' . $kind] : null;
         $t = isset($_FILES['photo_' . $kind . '_thumb']) ? $_FILES['photo_' . $kind . '_thumb'] : null;
         if (!$f) {
@@ -408,10 +476,56 @@ function field_store_photos($pdo, $spot, $replace) {
             $pdo->prepare("UPDATE spots SET {$col} = :f WHERE id = :id")->execute(['f' => $res['file'], 'id' => (int)$spot['id']]);
             $saved++;
         } elseif (!empty($res['error'])) {
-            flash_set('error', $res['error'], 'error');
+            $errors[] = 'عکس ' . $label . ' ذخیره نشد: ' . $res['error'];
         }
     }
+    if (!empty($errors)) {
+        flash_set('error', implode(' ', $errors), 'error');
+    }
     return $saved;
+}
+
+/**
+ * نقطه انتخاب‌شده برای نصب (موجود یا تازه‌ساخته)؛ باید داخل تراکنش صدا زده شود
+ *
+ * @return array [int شناسه نقطه، string|null پیام خطا]
+ */
+function field_resolve_spot($pdo, $tag, $me, $now) {
+    $venueId = (int)$tag['venue_id'];
+    $spotChoice = isset($_POST['spot_id']) ? $_POST['spot_id'] : '';
+    if ($spotChoice === 'new') {
+        $zoneId = isset($_POST['zone_id']) ? (int)$_POST['zone_id'] : 0;
+        if (!zone_in_venue($pdo, $zoneId, $venueId)) {
+            return [0, 'طبقه و بخش محل نصب را انتخاب کنید.'];
+        }
+        $name = isset($_POST['spot_name']) ? str_limit_u($_POST['spot_name'], 150) : '';
+        if ($name === '') {
+            $zr = db_one($pdo, 'SELECT z.name, (SELECT COUNT(*) FROM spots s WHERE s.zone_id = z.id) AS c FROM zones z WHERE z.id = :z', ['z' => $zoneId]);
+            $name = $zr['name'] . ' - نقطه ' . fa_num((int)$zr['c'] + 1);
+        }
+        $desc = isset($_POST['spot_desc']) ? str_limit_u($_POST['spot_desc'], 500) : '';
+        db_run($pdo, 'INSERT INTO spots (zone_id, name, description, created_by, created_at) VALUES (:z, :n, :d, :u, :c)', [
+            'z' => $zoneId,
+            'n' => $name,
+            'd' => $desc !== '' ? $desc : null,
+            'u' => (int)$me['id'],
+            'c' => $now,
+        ]);
+        return [(int)$pdo->lastInsertId(), null];
+    }
+
+    $spotId = (int)$spotChoice;
+    $sp = $spotId > 0 ? get_spot_full($pdo, $spotId) : null;
+    if (!$sp || (int)$sp['venue_id'] !== $venueId) {
+        return [0, 'یک نقطه موجود را انتخاب کنید یا «نقطه جدید» را بزنید.'];
+    }
+    // هر نقطه در یک رویداد فقط یک تگ فعال (نصب‌شده/تأییدشده) دارد
+    lock_spot_row($pdo, $spotId);
+    $other = field_spot_occupant($pdo, $spotId, $tag['event_id'], $tag['id']);
+    if ($other !== null) {
+        return [0, 'در این نقطه قبلاً تگ «' . $other . '» نصب شده است. ابتدا آن تگ را جمع‌آوری کنید یا نقطه دیگری انتخاب کنید.'];
+    }
+    return [$spotId, null];
 }
 
 /**
@@ -426,66 +540,40 @@ function field_action_place($pdo, $tag, $me, $now) {
         return;
     }
 
-    $spotChoice = isset($_POST['spot_id']) ? $_POST['spot_id'] : '';
-    if ($spotChoice === 'new') {
-        $zoneId = isset($_POST['zone_id']) ? (int)$_POST['zone_id'] : 0;
-        if (!zone_in_venue($pdo, $zoneId, $venueId)) {
-            flash_set('error', 'طبقه و بخش محل نصب را انتخاب کنید.', 'error');
+    begin_write($pdo);
+    try {
+        list($spotId, $error) = field_resolve_spot($pdo, $tag, $me, $now);
+        if ($error !== null) {
+            $pdo->rollBack();
+            flash_set('error', $error, 'error');
             return;
         }
-        $name = isset($_POST['spot_name']) ? str_limit_u($_POST['spot_name'], 150) : '';
-        if ($name === '') {
-            $zc = $pdo->prepare('SELECT z.name, (SELECT COUNT(*) FROM spots s WHERE s.zone_id = z.id) AS c FROM zones z WHERE z.id = :z');
-            $zc->execute(['z' => $zoneId]);
-            $zr = $zc->fetch();
-            $zc->closeCursor();
-            $name = $zr['name'] . ' - نقطه ' . fa_num((int)$zr['c'] + 1);
-        }
-        $pdo->prepare('INSERT INTO spots (zone_id, name, description, created_by, created_at) VALUES (:z, :n, :d, :u, :c)')->execute([
-            'z' => $zoneId,
-            'n' => $name,
-            'd' => isset($_POST['spot_desc']) && trim($_POST['spot_desc']) !== '' ? str_limit_u($_POST['spot_desc'], 500) : null,
-            'u' => (int)$me['id'],
-            'c' => $now,
-        ]);
-        $spotId = (int)$pdo->lastInsertId();
-    } else {
-        $spotId = (int)$spotChoice;
-        $sp = $spotId > 0 ? get_spot_full($pdo, $spotId) : null;
-        if (!$sp || (int)$sp['venue_id'] !== $venueId) {
-            flash_set('error', 'یک نقطه موجود را انتخاب کنید یا «نقطه جدید» را بزنید.', 'error');
-            return;
-        }
-        // هر نقطه در یک رویداد فقط یک تگ فعال (نصب‌شده/تأییدشده) دارد
-        $occ = $pdo->prepare("SELECT name FROM tags WHERE spot_id = :s AND event_id = :e AND id <> :t AND status IN ('placed', 'verified') LIMIT 1");
-        $occ->execute(['s' => $spotId, 'e' => $eventId, 't' => $tagId]);
-        $other = $occ->fetchColumn();
-        $occ->closeCursor();
-        if ($other !== false) {
-            flash_set('error', 'در این نقطه قبلاً تگ «' . $other . '» نصب شده است. ابتدا آن تگ را جمع‌آوری کنید یا نقطه دیگری انتخاب کنید.', 'error');
-            return;
-        }
-    }
 
-    // علامت محل نقطه روی پلان طبقه (اختیاری)
-    if (isset($_POST['plan_x'], $_POST['plan_y']) && $_POST['plan_x'] !== '' && $_POST['plan_y'] !== '') {
-        $pin = parse_plan_pin($_POST['plan_x'], $_POST['plan_y']);
+        // علامت محل نقطه روی پلان طبقه (اختیاری)
+        $pin = parse_plan_pin(isset($_POST['plan_x']) ? $_POST['plan_x'] : null, isset($_POST['plan_y']) ? $_POST['plan_y'] : null);
         if ($pin[0] !== null) {
-            $pdo->prepare('UPDATE spots SET plan_x = :x, plan_y = :y WHERE id = :id')->execute(['x' => $pin[0], 'y' => $pin[1], 'id' => $spotId]);
+            db_run($pdo, 'UPDATE spots SET plan_x = :x, plan_y = :y WHERE id = :id', ['x' => $pin[0], 'y' => $pin[1], 'id' => $spotId]);
         }
+
+        $spot = get_spot_full($pdo, $spotId);
+        $moved = !empty($tag['spot_id']) && (int)$tag['spot_id'] !== $spotId;
+        db_run($pdo, "UPDATE tags SET spot_id = :s, status = 'placed', placed_at = :n, placed_by = :u, verified_at = NULL, verified_by = NULL, collected_at = NULL, collected_by = NULL WHERE id = :id", [
+            's' => $spotId,
+            'n' => $now,
+            'u' => (int)$me['id'],
+            'id' => $tagId,
+        ]);
+        tag_log_add($pdo, $tagId, $eventId, (int)$me['id'], $moved ? 'moved' : 'placed', $spot['floor_name'] . ' › ' . $spot['zone_name'] . ' › ' . $spot['name']);
+        $pdo->commit();
+    } catch (Exception $ex) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $ex;
     }
 
-    $spot = get_spot_full($pdo, $spotId);
-    $photos = field_store_photos($pdo, $spot, true);
-
-    $moved = !empty($tag['spot_id']) && (int)$tag['spot_id'] !== $spotId;
-    $pdo->prepare("UPDATE tags SET spot_id = :s, status = 'placed', placed_at = :n, placed_by = :u, verified_at = NULL, verified_by = NULL, collected_at = NULL, collected_by = NULL WHERE id = :id")->execute([
-        's' => $spotId,
-        'n' => $now,
-        'u' => (int)$me['id'],
-        'id' => $tagId,
-    ]);
-    tag_log_add($pdo, $tagId, $eventId, (int)$me['id'], $moved ? 'moved' : 'placed', $spot['floor_name'] . ' › ' . $spot['zone_name'] . ' › ' . $spot['name']);
+    // پردازش عکس‌ها کند است و بیرون از تراکنش انجام می‌شود تا ثبت امتیاز شرکت‌کنندگان منتظر نماند
+    field_store_photos($pdo, $spot, true);
 
     $spot = get_spot_full($pdo, $spotId);
     $msg = '📍 تگ «' . $tag['name'] . '» در «' . $spot['floor_name'] . ' › ' . $spot['zone_name'] . ' › ' . $spot['name'] . '» نصب شد.';
@@ -496,40 +584,40 @@ function field_action_place($pdo, $tag, $me, $now) {
 }
 
 /**
- * تگ‌های مشکوک: تگ نصب‌شده‌ای که مدتی فعالیتی نداشته در حالی که تگ‌های دیگر همان بخش
- * پس از آن ثبت شده‌اند (احتمال جابه‌جایی، خرابی یا برداشته شدن در نظافت).
+ * تگ‌های مشکوک: تگ نصب‌شده‌ای که مدتی فعالیتی نداشته در حالی که پس از آن دست‌کم دو ثبت
+ * روی تگ‌های دیگر همان بخش انجام شده است (احتمال جابه‌جایی، خرابی یا برداشته شدن در نظافت).
  *
+ * @param array $claimTimes tag_id => [زمان هر ثبت]
  * @return array tag_id => true
  */
-function field_stale_tags($tags, $claimsByTag, $positions, $minutes = 30) {
-    $now = time();
-    $lastByTag = [];
-    $byZone = [];
+function field_stale_tags($tags, $claimTimes, $positions, $minutes = 30) {
+    $zoneClaims = [];
     foreach ($tags as $t) {
-        if (!in_array($t['status'], ['placed', 'verified'], true) || empty($t['zone_id'])) {
-            continue;
+        if (!empty($t['zone_id']) && isset($claimTimes[$t['id']])) {
+            foreach ($claimTimes[$t['id']] as $at) {
+                $zoneClaims[$t['zone_id']][] = [(int)$t['id'], $at];
+            }
         }
-        $last = max((string)$t['placed_at'], (string)$t['verified_at'], isset($claimsByTag[$t['id']]) ? $claimsByTag[$t['id']]['last'] : '');
-        $lastByTag[$t['id']] = $last;
-        $byZone[$t['zone_id']][] = $t['id'];
     }
     $stale = [];
-    foreach ($lastByTag as $tid => $last) {
-        $cnt = isset($claimsByTag[$tid]) ? $claimsByTag[$tid]['count'] : 0;
-        if ($cnt >= $positions || $last === '' || ($now - strtotime($last . ' UTC')) < $minutes * 60) {
+    foreach ($tags as $t) {
+        if (!in_array($t['status'], ['placed', 'verified'], true) || empty($t['zone_id']) || !isset($zoneClaims[$t['zone_id']])) {
+            continue;
+        }
+        $own = isset($claimTimes[$t['id']]) ? $claimTimes[$t['id']] : [];
+        $last = max(array_merge([(string)$t['placed_at'], (string)$t['verified_at']], $own));
+        if (count($own) >= $positions || $last === '' || time() - strtotime($last . ' UTC') < $minutes * 60) {
             continue;
         }
         $peerClaimsAfter = 0;
-        foreach ($tags as $t) {
-            if ((int)$t['id'] === (int)$tid || empty($t['zone_id']) || !isset($byZone[$t['zone_id']]) || !in_array($tid, $byZone[$t['zone_id']], true)) {
-                continue;
-            }
-            if (isset($claimsByTag[$t['id']]) && $claimsByTag[$t['id']]['last'] > $last) {
-                $peerClaimsAfter += $claimsByTag[$t['id']]['count'];
+        foreach ($zoneClaims[$t['zone_id']] as $c) {
+            // فقط ثبت‌هایی که پس از آخرین فعالیت این تگ انجام شده‌اند
+            if ($c[0] !== (int)$t['id'] && $c[1] > $last) {
+                $peerClaimsAfter++;
             }
         }
         if ($peerClaimsAfter >= 2) {
-            $stale[$tid] = true;
+            $stale[$t['id']] = true;
         }
     }
     return $stale;
@@ -568,12 +656,12 @@ function field_render_event_map($pdo, $eventId, $me) {
     $tags = $ts->fetchAll();
 
     $claimsByTag = [];
-    $cs = $pdo->prepare('SELECT cl.tag_id, COUNT(*) AS cnt, MAX(cl.created_at) AS last_at FROM claims cl INNER JOIN tags tg ON tg.id = cl.tag_id WHERE tg.event_id = :e GROUP BY cl.tag_id');
-    $cs->execute(['e' => $eventId]);
-    foreach ($cs->fetchAll() as $c) {
-        $claimsByTag[$c['tag_id']] = ['count' => (int)$c['cnt'], 'last' => $c['last_at']];
+    $claimTimes = [];
+    foreach (db_all($pdo, 'SELECT cl.tag_id, cl.created_at FROM claims cl INNER JOIN tags tg ON tg.id = cl.tag_id WHERE tg.event_id = :e ORDER BY cl.created_at ASC', ['e' => $eventId]) as $c) {
+        $claimTimes[$c['tag_id']][] = $c['created_at'];
+        $claimsByTag[$c['tag_id']] = ['count' => count($claimTimes[$c['tag_id']]), 'last' => $c['created_at']];
     }
-    $stale = ((int)$event['is_active'] === 1) ? field_stale_tags($tags, $claimsByTag, (int)$event['positions_count']) : [];
+    $stale = ((int)$event['is_active'] === 1) ? field_stale_tags($tags, $claimTimes, (int)$event['positions_count']) : [];
 
     $counts = array_fill_keys(array_keys(tag_statuses()), 0);
     foreach ($tags as $t) {
@@ -706,7 +794,7 @@ function field_save_assignment($pdo, $eventId) {
     $validFloors->execute(['v' => $venueId]);
     $vf = array_map('intval', $validFloors->fetchAll(PDO::FETCH_COLUMN));
 
-    $pdo->beginTransaction();
+    begin_write($pdo);
     try {
         $pdo->prepare('DELETE FROM event_assignments WHERE event_id = :e AND user_id = :u')->execute(['e' => $eventId, 'u' => $userId]);
         $ins = $pdo->prepare('INSERT INTO event_assignments (event_id, user_id, floor_id, zone_id) VALUES (:e, :u, :f, :z)');

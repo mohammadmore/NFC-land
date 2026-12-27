@@ -143,42 +143,12 @@ function photos_dir() {
     return $dir;
 }
 
-/**
- * ساخت تصویر کوچک با GD (در صورت نبود GD، null)
- */
-function make_thumbnail_gd($srcPath, $destPath, $maxSide = 400) {
-    if (!function_exists('imagecreatetruecolor')) {
-        return false;
-    }
-    $info = @getimagesize($srcPath);
-    if (!$info) {
-        return false;
-    }
-    switch ($info[2]) {
-        case IMAGETYPE_JPEG: $src = @imagecreatefromjpeg($srcPath); break;
-        case IMAGETYPE_PNG: $src = @imagecreatefrompng($srcPath); break;
-        default:
-            $src = (defined('IMAGETYPE_WEBP') && $info[2] === IMAGETYPE_WEBP && function_exists('imagecreatefromwebp')) ? @imagecreatefromwebp($srcPath) : false;
-    }
-    if (!$src) {
-        return false;
-    }
-    $w = imagesx($src);
-    $h = imagesy($src);
-    $scale = min(1, $maxSide / max($w, $h));
-    $nw = max(1, (int)round($w * $scale));
-    $nh = max(1, (int)round($h * $scale));
-    $dst = imagecreatetruecolor($nw, $nh);
-    imagefill($dst, 0, 0, imagecolorallocate($dst, 255, 255, 255));
-    imagecopyresampled($dst, $src, 0, 0, 0, 0, $nw, $nh, $w, $h);
-    $ok = imagejpeg($dst, $destPath, 78);
-    imagedestroy($src);
-    imagedestroy($dst);
-    return $ok;
-}
+/** سقف حجم عکس نقطه و پلان طبقه (مگابایت) */
+define('PHOTO_MAX_MB', 12);
+define('PLAN_MAX_MB', 15);
 
 /**
- * ذخیره عکس آپلودشده یک نقطه (اصلی + تصویر کوچک)
+ * ذخیره عکس آپلودشده یک نقطه (اصلی + تصویر کوچک) بدون موقعیت مکانی و فراداده
  *
  * مرورگر معمولاً عکس را پیش از ارسال فشرده می‌کند و تصویر کوچک را هم می‌فرستد
  * (photo_x_thumb). در غیر این صورت سرور با GD تصویر کوچک می‌سازد.
@@ -186,51 +156,31 @@ function make_thumbnail_gd($srcPath, $destPath, $maxSide = 400) {
  * @return array ['ok' => bool, 'file' => string|null, 'error' => string|null]
  */
 function store_spot_photo($file, $thumbFile, $spotId, $kind) {
-    if (!isset($file['error']) || $file['error'] === UPLOAD_ERR_NO_FILE) {
-        return ['ok' => false, 'file' => null, 'error' => null];
-    }
-    if ($file['error'] !== UPLOAD_ERR_OK) {
-        $msg = in_array($file['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
-            ? 'حجم عکس بیش از حد مجاز سرور است.'
-            : 'خطا در بارگذاری عکس (کد ' . (int)$file['error'] . ').';
-        return ['ok' => false, 'file' => null, 'error' => $msg];
-    }
-    if ($file['size'] > 12 * 1024 * 1024 || !is_uploaded_file($file['tmp_name'])) {
-        return ['ok' => false, 'file' => null, 'error' => 'فایل عکس معتبر نیست یا بیش از ۱۲ مگابایت است.'];
-    }
-    $allowed = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png'];
-    if (defined('IMAGETYPE_WEBP')) {
-        $allowed[IMAGETYPE_WEBP] = 'webp';
-    }
-    $info = @getimagesize($file['tmp_name']);
-    if ($info === false || !isset($allowed[$info[2]])) {
-        return ['ok' => false, 'file' => null, 'error' => 'فرمت عکس پشتیبانی نمی‌شود (فقط JPG، PNG و WEBP).'];
-    }
-    $ext = $allowed[$info[2]];
     $base = 'spot' . (int)$spotId . '_' . $kind . '_' . bin2hex(random_bytes(8));
     $dir = photos_dir();
-    $dest = $dir . '/' . $base . '.' . $ext;
-    if (!move_uploaded_file($file['tmp_name'], $dest)) {
-        return ['ok' => false, 'file' => null, 'error' => 'خطا در ذخیره عکس. مجوز نوشتن پوشه data را بررسی کنید.'];
+    $res = store_clean_image($file, $dir . '/' . $base, 'عکس', PHOTO_MAX_MB, 2400);
+    if (!$res['ok']) {
+        return ['ok' => false, 'file' => null, 'error' => $res['error']];
     }
-    @chmod($dest, 0600);
+    $fileName = $base . '.' . $res['ext'];
+    @chmod($dir . '/' . $fileName, 0600);
 
     // تصویر کوچک: ارسالی مرورگر، یا ساخت با GD، یا در بدترین حالت همان عکس اصلی
     $thumbDest = $dir . '/' . $base . '_t.jpg';
     $thumbOk = false;
-    if ($thumbFile && isset($thumbFile['error']) && $thumbFile['error'] === UPLOAD_ERR_OK && $thumbFile['size'] <= 1024 * 1024 && is_uploaded_file($thumbFile['tmp_name'])) {
+    if ($thumbFile && $thumbFile['error'] === UPLOAD_ERR_OK && $thumbFile['size'] <= 1024 * 1024 && is_uploaded_file($thumbFile['tmp_name'])) {
         $tInfo = @getimagesize($thumbFile['tmp_name']);
-        if ($tInfo && $tInfo[2] === IMAGETYPE_JPEG) {
-            $thumbOk = move_uploaded_file($thumbFile['tmp_name'], $thumbDest);
+        if ($tInfo && $tInfo[2] === IMAGETYPE_JPEG && max($tInfo[0], $tInfo[1]) <= 1000) {
+            $thumbOk = @file_put_contents($thumbDest, strip_jpeg((string)file_get_contents($thumbFile['tmp_name']))) !== false;
         }
     }
     if (!$thumbOk) {
-        $thumbOk = make_thumbnail_gd($dest, $thumbDest);
+        $thumbOk = make_thumbnail_gd($dir . '/' . $fileName, $thumbDest);
     }
     if ($thumbOk) {
         @chmod($thumbDest, 0600);
     }
-    return ['ok' => true, 'file' => $base . '.' . $ext, 'error' => null];
+    return ['ok' => true, 'file' => $fileName, 'error' => null];
 }
 
 function delete_spot_photo_files($fileName) {
@@ -315,8 +265,7 @@ function handle_venue_routes($pdo, $adminPath, $me) {
         $name = isset($_POST['name']) ? str_limit_u($_POST['name'], 150) : '';
         if ($name === '') {
             flash_set('error', 'نام محل برگزاری نمی‌تواند خالی باشد.', 'error');
-            header('Location: ' . path_url('/admin/venues'));
-            exit;
+            redirect_to(path_url('/admin/venues'));
         }
         $pdo->prepare('INSERT INTO venues (name, created_at) VALUES (:n, :c)')->execute(['n' => $name, 'c' => gmdate('Y-m-d H:i:s')]);
         $newId = (int)$pdo->lastInsertId();
@@ -326,8 +275,7 @@ function handle_venue_routes($pdo, $adminPath, $me) {
             $pdo->prepare('UPDATE events SET venue_id = :v WHERE id = :e AND venue_id IS NULL')->execute(['v' => $newId, 'e' => $forEvent]);
         }
         flash_set('success', 'محل برگزاری «' . $name . '» ساخته شد. اکنون طبقات و بخش‌های آن را تعریف کنید (نصاب‌ها هم می‌توانند حین نصب، طبقه و بخش جدید اضافه کنند).', 'success');
-        header('Location: ' . path_url('/admin/venues/' . $newId));
-        exit;
+        redirect_to(path_url('/admin/venues/' . $newId));
     }
 
     if (!preg_match('#^venues/(\d+)(?:/(.*))?$#', $adminPath, $m)) {
@@ -397,10 +345,10 @@ function handle_venue_routes($pdo, $adminPath, $me) {
             foreach ($pl->fetchAll(PDO::FETCH_COLUMN) as $plFile) {
                 @unlink(plans_dir() . '/' . basename($plFile));
             }
-                        $pdo->prepare('DELETE FROM venues WHERE id = :id')->execute(['id' => $venueId]);
+            $pdo->prepare('DELETE FROM event_assignments WHERE floor_id IN (SELECT id FROM floors WHERE venue_id = :v) OR zone_id IN (SELECT z.id FROM zones z INNER JOIN floors f ON f.id = z.floor_id WHERE f.venue_id = :v2)')->execute(['v' => $venueId, 'v2' => $venueId]);
+            $pdo->prepare('DELETE FROM venues WHERE id = :id')->execute(['id' => $venueId]);
             flash_set('success', 'محل برگزاری و همه طبقات، بخش‌ها، نقطه‌ها و عکس‌های آن حذف شد.', 'success');
-            header('Location: ' . path_url('/admin/venues'));
-            exit;
+            redirect_to(path_url('/admin/venues'));
         }
     } elseif ($sub === 'floors/create') {
         venue_create_floor($pdo, $venueId, isset($_POST['name']) ? $_POST['name'] : '');
@@ -439,6 +387,7 @@ function handle_venue_routes($pdo, $adminPath, $me) {
                     if ($plFile) {
                         @unlink(plans_dir() . '/' . basename($plFile));
                     }
+                    db_run($pdo, 'DELETE FROM event_assignments WHERE floor_id = :f OR zone_id IN (SELECT id FROM zones WHERE floor_id = :f2)', ['f' => (int)$fm[1], 'f2' => (int)$fm[1]]);
                     $pdo->prepare('DELETE FROM floors WHERE id = :id')->execute(['id' => (int)$fm[1]]);
                     flash_set('success', 'طبقه حذف شد.', 'success');
                 }
@@ -457,6 +406,7 @@ function handle_venue_routes($pdo, $adminPath, $me) {
                     flash_set('error', 'نقطه‌های این بخش به تگ‌های رویدادها متصل هستند و بخش قابل حذف نیست.', 'error');
                 } else {
                     venue_delete_scope_photos($pdo, 'zone', (int)$zm[1]);
+                    db_run($pdo, 'DELETE FROM event_assignments WHERE zone_id = :z', ['z' => (int)$zm[1]]);
                     $pdo->prepare('DELETE FROM zones WHERE id = :id')->execute(['id' => (int)$zm[1]]);
                     flash_set('success', 'بخش حذف شد.', 'success');
                 }
@@ -495,8 +445,7 @@ function handle_venue_routes($pdo, $adminPath, $me) {
         show_404();
     }
 
-    header('Location: ' . $back);
-    exit;
+    redirect_to($back);
 }
 
 /**
@@ -724,30 +673,18 @@ function venue_plan_routes($pdo, $venue, $floorId, $action) {
     }
 
     if ($action === 'upload') {
-        $f = isset($_FILES['plan']) ? $_FILES['plan'] : null;
-        if (!$f || $f['error'] !== UPLOAD_ERR_OK || $f['size'] > 15 * 1024 * 1024 || !is_uploaded_file($f['tmp_name'])) {
-            flash_set('error', 'فایل پلان ارسال نشد یا بیش از ۱۵ مگابایت است.', 'error');
+        $base = 'plan' . $floorId . '_' . bin2hex(random_bytes(8));
+        $res = store_clean_image(isset($_FILES['plan']) ? $_FILES['plan'] : null, plans_dir() . '/' . $base, 'تصویر پلان', PLAN_MAX_MB, 4000);
+        if ($res['ok']) {
+            $name = $base . '.' . $res['ext'];
+            @chmod(plans_dir() . '/' . $name, 0600);
+            if (!empty($floor['plan_image'])) {
+                @unlink(plans_dir() . '/' . basename($floor['plan_image']));
+            }
+            $pdo->prepare('UPDATE floors SET plan_image = :p WHERE id = :id')->execute(['p' => $name, 'id' => $floorId]);
+            flash_set('success', 'پلان طبقه بارگذاری شد. حالا نقطه‌ها را روی آن علامت بزنید. (اگر پلان قبلی تصویر دیگری بوده، جای پین‌ها را بررسی کنید.)', 'success');
         } else {
-            $allowed = [IMAGETYPE_JPEG => 'jpg', IMAGETYPE_PNG => 'png'];
-            if (defined('IMAGETYPE_WEBP')) {
-                $allowed[IMAGETYPE_WEBP] = 'webp';
-            }
-            $info = @getimagesize($f['tmp_name']);
-            if (!$info || !isset($allowed[$info[2]])) {
-                flash_set('error', 'فقط تصویر JPG، PNG یا WEBP پذیرفته می‌شود. (فایل PDF را ابتدا به تصویر تبدیل یا از آن اسکرین‌شات بگیرید.)', 'error');
-            } else {
-                $name = 'plan' . $floorId . '_' . bin2hex(random_bytes(8)) . '.' . $allowed[$info[2]];
-                if (move_uploaded_file($f['tmp_name'], plans_dir() . '/' . $name)) {
-                    @chmod(plans_dir() . '/' . $name, 0600);
-                    if (!empty($floor['plan_image'])) {
-                        @unlink(plans_dir() . '/' . basename($floor['plan_image']));
-                    }
-                    $pdo->prepare('UPDATE floors SET plan_image = :p WHERE id = :id')->execute(['p' => $name, 'id' => $floorId]);
-                    flash_set('success', 'پلان طبقه بارگذاری شد. حالا نقطه‌ها را روی آن علامت بزنید. (اگر پلان قبلی تصویر دیگری بوده، جای پین‌ها را بررسی کنید.)', 'success');
-                } else {
-                    flash_set('error', 'خطا در ذخیره فایل پلان.', 'error');
-                }
-            }
+            flash_set('error', $res['error'] !== null ? $res['error'] : 'تصویر پلان انتخاب نشده است.', 'error');
         }
     } elseif ($action === 'delete') {
         if (!empty($floor['plan_image'])) {
@@ -767,6 +704,5 @@ function venue_plan_routes($pdo, $venue, $floorId, $action) {
         flash_set('success', 'کروکی طبقه ذخیره شد (' . fa_num(count($sk['shapes'])) . ' بخش).', 'success');
         $back .= '?mode=sketch';
     }
-    header('Location: ' . $back);
-    exit;
+    redirect_to($back);
 }

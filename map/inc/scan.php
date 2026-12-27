@@ -14,18 +14,9 @@ if (!defined('APP_INIT')) {
  * @param string $code
  */
 function handle_scan_request($pdo, $code) {
-    $ip = get_client_ip();
-
-    // بررسی محدودیت نرخ درخواست‌های با کد نامعتبر (حداکثر ۶۰ تلاش در ۱۰ دقیقه) پیش از هر پردازشی
-    if (!check_rate_limit($pdo, 'invalid_scan', $ip, 60, 600)) {
-        header('Retry-After: 600');
-        show_message_page(429, 'درخواست‌های بیش از حد', 'تعداد درخواست‌های نامعتبر از این شبکه بیش از حد مجاز است. لطفاً چند دقیقه دیگر دوباره تگ را اسکن کنید.', '⏱️');
-    }
-
     // اعتبارسنجی اولیه فرمت کد: دقیقا ۲۲ کاراکتر مجاز base64url
     if (!preg_match('/^[A-Za-z0-9_-]{22}$/', $code)) {
-        record_rate_limit($pdo, 'invalid_scan', $ip);
-        show_404();
+        reject_invalid_code($pdo);
     }
 
     // بازیابی تگ و رویداد متناظر
@@ -35,6 +26,7 @@ function handle_scan_request($pdo, $code) {
             t.name AS tag_name,
             t.code,
             t.color_id,
+            t.status AS tag_status,
             c.name AS color_name,
             c.hex AS color_hex,
             e.id AS event_id,
@@ -47,6 +39,9 @@ function handle_scan_request($pdo, $code) {
             e.public_board,
             e.board_token,
             e.lock_device_team,
+            e.require_team_pin,
+            e.only_placed_tags,
+            e.venue_id,
             e.brand_1,
             e.brand_2,
             e.brand_3
@@ -61,9 +56,7 @@ function handle_scan_request($pdo, $code) {
     $stmt->closeCursor();
 
     if (!$tag) {
-        // کد در دیتابیس موجود نیست: ثبت به عنوان درخواست نامعتبر و نمایش ۴۰۴ یکسان
-        record_rate_limit($pdo, 'invalid_scan', $ip);
-        show_404();
+        reject_invalid_code($pdo);
     }
 
     // کادر برگزاری (مدیر/نصاب) لاگین‌شده: به جای فرم امتیاز، پنل تگ (نصب/تأیید/جمع‌آوری) باز می‌شود
@@ -73,33 +66,48 @@ function handle_scan_request($pdo, $code) {
         $me = current_user($pdo);
         $asPlayer = ($me['role'] === 'admin' && isset($_GET['as']) && $_GET['as'] === 'player');
         if (!$asPlayer) {
-            if (admin_must_change_password()) {
-                flash_set('warning', 'برای امنیت سامانه، ابتدا رمز عبور خود را تغییر دهید.', 'warning');
-                header('Location: ' . path_url('/admin/password'));
-                exit;
-            }
+            require_staff($pdo); // تغییر رمز اجباری
             if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash_set('warning', 'کادر برگزاری نمی‌تواند برای تیم‌ها امتیاز ثبت کند.', 'warning');
-                header('Location: ' . path_url('/' . $code));
-                exit;
+                redirect_to(path_url('/' . $code));
             }
             render_tag_panel($pdo, field_get_tag($pdo, 'code', $code), $me, 'scan');
         }
         $GLOBALS['scan_as_player'] = true;
     }
 
-    $colorHex = normalize_hex($tag['color_hex'], '#eab308');
+    $colorHex = normalize_hex($tag['color_hex']);
     $boardUrl = ((int)$tag['public_board'] === 1 && !empty($tag['board_token'])) ? path_url('/board/' . $tag['board_token']) : null;
     $palette = get_tag_color_palette($colorHex);
 
+    // نتیجه ثبت همین گوشی (در صورت وجود). ثبت موفق حتی اگر تگ یا رویداد در این فاصله بسته شده باشد نمایش داده می‌شود
+    $flashStatus = $_SERVER['REQUEST_METHOD'] === 'POST' ? null : flash_get('scan_status');
+    $justClaimed = !empty($flashStatus) && isset($flashStatus['type']) && $flashStatus['type'] === 'success';
+
     // ۱. بررسی فعال بودن رویداد
-    if ((int)$tag['is_active'] === 0) {
+    if ((int)$tag['is_active'] === 0 && !$justClaimed) {
         render_view('scan', [
             'page_title' => 'رویداد غیرفعال است',
             'tag' => $tag,
             'palette' => $palette,
             'is_inactive' => true,
             'status_message' => 'این رویداد در حال حاضر فعال نیست.',
+            'status_type' => 'warning',
+            'can_claim' => false,
+            'board_url' => $boardUrl,
+        ]);
+        exit;
+    }
+
+    // ۲. تگی که هنوز نصب نشده، جمع‌آوری شده یا گم شده است امتیاز نمی‌دهد
+    $blocked = tag_block_reason($tag, $tag['tag_status']);
+    if ($blocked !== null && !$justClaimed) {
+        render_view('scan', [
+            'page_title' => 'اسکن تگ - ' . $tag['tag_name'],
+            'tag' => $tag,
+            'palette' => $palette,
+            'is_inactive' => true,
+            'status_message' => $blocked,
             'status_type' => 'warning',
             'can_claim' => false,
             'board_url' => $boardUrl,
@@ -115,16 +123,10 @@ function handle_scan_request($pdo, $code) {
 
     // پردازش درخواست نمایش صفحه اسکن (GET)
     // شمارش ثبت‌های فعلی این تگ
-    $cntStmt = $pdo->prepare('SELECT COUNT(*) as cnt FROM claims WHERE tag_id = :tag_id');
-    $cntStmt->execute(['tag_id' => $tag['tag_id']]);
-    $claimsCount = (int)$cntStmt->fetch()['cnt'];
+    $claimsCount = (int)db_val($pdo, 'SELECT COUNT(*) FROM claims WHERE tag_id = :tag_id', ['tag_id' => $tag['tag_id']]);
 
     $positionsCount = (int)$tag['positions_count'];
     $isFull = ($claimsCount >= $positionsCount);
-
-    // دریافت پیام نتیجه قبلی از Flash (در صورت وجود)
-    $flashStatus = flash_get('scan_status');
-    $justClaimed = !empty($flashStatus) && isset($flashStatus['type']) && $flashStatus['type'] === 'success';
 
     // دریافت لیست تیم‌های رویداد برای انتخاب در منو
     $teamsStmt = $pdo->prepare('
@@ -140,6 +142,13 @@ function handle_scan_request($pdo, $code) {
     $lockedTeam = null;
     if ((int)$tag['lock_device_team'] === 1) {
         $lockedTeam = get_device_lock($pdo, $tag['event_id'], get_device_id(true));
+    }
+
+    // رمز تیم: گوشی‌ای که قبلاً رمز درست وارد کرده، دیگر به رمز نیاز ندارد
+    $pinRequired = ((int)$tag['require_team_pin'] === 1);
+    $pinTeam = $pinRequired ? get_pin_passed_team($pdo, $tag['event_id']) : null;
+    if ($pinTeam && !$lockedTeam) {
+        $lockedTeam = ['team_id' => (int)$pinTeam['id'], 'team_name' => $pinTeam['name'], 'can_switch' => true];
     }
 
     // تیم این گوشی (قفل‌شده یا آخرین تیمی که از این گوشی ثبت کرده) و ثبت قبلی آن روی همین تگ
@@ -160,7 +169,7 @@ function handle_scan_request($pdo, $code) {
     }
 
     render_view('scan', [
-        'page_title' => 'اسکن تگ - ' . e($tag['tag_name']),
+        'page_title' => 'اسکن تگ - ' . $tag['tag_name'],
         'tag' => $tag,
         'palette' => $palette,
         'teams' => $teams,
@@ -174,8 +183,54 @@ function handle_scan_request($pdo, $code) {
         'board_url' => $boardUrl,
         'locked_team' => $lockedTeam,
         'device_lock_enabled' => ((int)$tag['lock_device_team'] === 1),
+        'pin_required' => $pinRequired,
+        'pin_passed_team_id' => $pinTeam ? (int)$pinTeam['id'] : 0,
     ]);
     exit;
+}
+
+/**
+ * پاسخ به کد ناموجود: ۴۰۴ یکسان، و پس از تکرار زیاد ۴۲۹.
+ *
+ * این محدودیت فقط روی کدهای نامعتبر اثر دارد. اسکن تگ‌های واقعی هرگز مسدود نمی‌شود،
+ * چون در محل مسابقه همه شرکت‌کنندگان معمولاً یک آی‌پی مشترک دارند.
+ */
+function reject_invalid_code($pdo) {
+    $ip = get_client_ip();
+    if (!check_rate_limit($pdo, 'invalid_scan', $ip, 60, 600)) {
+        header('Retry-After: 600');
+        show_message_page(429, 'درخواست‌های بیش از حد', 'این کد تگ معتبر نیست و تعداد کدهای نامعتبر از این شبکه زیاد بوده است. اگر تگ مسابقه را لمس کرده‌اید، دوباره آن را اسکن کنید.', '⏱️');
+    }
+    record_rate_limit($pdo, 'invalid_scan', $ip);
+    show_404();
+}
+
+/**
+ * دلیل امتیاز ندادن تگ بر اساس وضعیت فیزیکی آن (یا null اگر قابل ثبت است)
+ *
+ * «آماده نصب» فقط وقتی مانع است که رویداد محل برگزاری داشته باشد و گزینه
+ * «فقط تگ‌های نصب‌شده امتیاز بدهند» روشن باشد؛ رویدادهایی که از پنل نصب استفاده
+ * نمی‌کنند مثل قبل کار می‌کنند.
+ */
+function tag_block_reason($tag, $status) {
+    if ($status === 'collected') {
+        return 'این تگ جمع‌آوری شده و دیگر در مسابقه نیست.';
+    }
+    if ($status === 'missing') {
+        return 'این تگ از مسابقه خارج شده است. اگر آن را پیدا کرده‌اید، لطفاً به برگزارکننده تحویل دهید.';
+    }
+    if ($status === 'new' && (int)$tag['only_placed_tags'] === 1 && !empty($tag['venue_id'])) {
+        return 'این تگ هنوز برای مسابقه فعال نشده است.';
+    }
+    return null;
+}
+
+/**
+ * ذخیره پیام نتیجه و بازگشت به صفحه همین تگ (الگوی Post/Redirect/Get)
+ */
+function scan_finish($code, $type, $message, $extra = []) {
+    flash_set('scan_status', ['type' => $type, 'message' => $message] + $extra);
+    redirect_to(scan_self_url($code));
 }
 
 /**
@@ -187,57 +242,59 @@ function handle_scan_request($pdo, $code) {
 function handle_claim_submission($pdo, $tag) {
     $code = $tag['code'];
 
-    // فرم منقضی‌شده (باز ماندن طولانی صفحه): بازگشت به صفحه تگ با پیام قابل فهم به جای صفحه خطا
     if (!csrf_verify()) {
-        flash_set('scan_status', [
-            'type' => 'warning',
-            'message' => 'صفحه مدت زیادی باز مانده بود و ثبت انجام نشد. لطفاً دوباره تیم خود را انتخاب و ثبت کنید.',
-        ]);
-        header('Location: ' . scan_self_url($code));
-        exit;
+        // کوکی بسته باشد، نشست و پیام flash هم ذخیره نمی‌شوند؛ باید همین‌جا (بدون انتقال) پیام داده شود
+        if (empty($_COOKIE[session_name()])) {
+            show_message_page(403, 'ثبت انجام نشد: کوکی مرورگر بسته است',
+                'برای ثبت تگ، کوکی‌های مرورگر باید فعال باشند. کوکی را در تنظیمات مرورگر روشن کنید یا تگ را با مرورگر دیگری باز کنید (نه حالت ناشناس) و دوباره ثبت کنید.',
+                '🍪', scan_self_url($code), 'باز کردن دوباره صفحه تگ');
+        }
+        // فرم منقضی‌شده (باز ماندن طولانی صفحه): بازگشت به صفحه تگ با پیام قابل فهم به جای صفحه خطا
+        scan_finish($code, 'warning', 'صفحه مدت زیادی باز مانده بود و ثبت انجام نشد. لطفاً دوباره تیم خود را انتخاب و ثبت کنید.');
     }
 
     $tagId = (int)$tag['tag_id'];
     $eventId = (int)$tag['event_id'];
     $positionsCount = (int)$tag['positions_count'];
 
-    // محدودیت نرخ ثبت: جلوگیری از ثبت انبوه خودکار از یک دستگاه/شبکه
-    // (سقف شبکه بالاست چون معمولاً همه شرکت‌کنندگان پشت یک وای‌فای مشترک هستند)
-    $ip = get_client_ip();
-    $sessKey = session_id() !== '' ? session_id() : $ip;
-    if (!check_rate_limit($pdo, 'claim_sess', $sessKey, 30, 600) || !check_rate_limit($pdo, 'claim_ip', $ip, 300, 600)) {
-        flash_set('scan_status', [
-            'type' => 'error',
-            'message' => 'تعداد ثبت‌های شما در چند دقیقه اخیر بیش از حد مجاز است. لطفاً کمی صبر کنید.',
-        ]);
-        header('Location: ' . scan_self_url($code));
-        exit;
-    }
-    record_rate_limit($pdo, 'claim_sess', $sessKey);
-    record_rate_limit($pdo, 'claim_ip', $ip);
-
     $teamId = isset($_POST['team_id']) ? (int)$_POST['team_id'] : 0;
     if ($teamId <= 0) {
-        flash_set('scan_status', [
-            'type' => 'error',
-            'message' => 'لطفاً نام تیم خود را انتخاب کنید.',
-        ]);
-        header('Location: ' . scan_self_url($code));
-        exit;
+        scan_finish($code, 'error', 'لطفاً نام تیم خود را انتخاب کنید.');
     }
 
     // اعتبارسنجی تعلق تیم به رویداد جاری
-    $teamStmt = $pdo->prepare('SELECT id, name FROM teams WHERE id = :id AND event_id = :event_id LIMIT 1');
-    $teamStmt->execute(['id' => $teamId, 'event_id' => $eventId]);
-    $team = $teamStmt->fetch();
-    $teamStmt->closeCursor();
+    $team = db_one($pdo, 'SELECT id, name, pin FROM teams WHERE id = :id AND event_id = :event_id LIMIT 1', ['id' => $teamId, 'event_id' => $eventId]);
     if (!$team) {
-        flash_set('scan_status', [
-            'type' => 'error',
-            'message' => 'تیم انتخاب‌شده معتبر نیست یا به این رویداد تعلق ندارد.',
-        ]);
-        header('Location: ' . scan_self_url($code));
-        exit;
+        scan_finish($code, 'error', 'تیم انتخاب‌شده معتبر نیست یا به این رویداد تعلق ندارد.');
+    }
+
+    // محدودیت نرخ ثبت خودکار: هر گوشی جدا شمرده می‌شود.
+    // سقف شبکه فقط ثبت‌های موفق را می‌شمارد و بسیار بالاست، چون همه پشت یک وای‌فای مشترک هستند.
+    $ip = get_client_ip();
+    $sessKey = session_id();
+    if (!check_rate_limit($pdo, 'claim_sess', $sessKey, 30, 600) || !check_rate_limit($pdo, 'claim_ip', $ip, 3000, 600)) {
+        scan_finish($code, 'error', 'تعداد ثبت‌های این گوشی در چند دقیقه اخیر بیش از حد مجاز است. لطفاً کمی صبر کنید.');
+    }
+    record_rate_limit($pdo, 'claim_sess', $sessKey);
+
+    // رمز تیم (در صورت فعال بودن): فقط اولین بار از هر گوشی پرسیده می‌شود
+    if ((int)$tag['require_team_pin'] === 1) {
+        $passed = get_pin_passed_team($pdo, $eventId);
+        if (!$passed || (int)$passed['id'] !== $teamId) {
+            $pinKey = $ip . '|' . $teamId;
+            if (!check_rate_limit($pdo, 'pin_fail', $pinKey, 30, 600)) {
+                scan_finish($code, 'error', 'رمز این تیم چند بار اشتباه وارد شده است. چند دقیقه دیگر دوباره تلاش کنید یا به برگزارکننده مراجعه کنید.');
+            }
+            $pin = normalize_digits(isset($_POST['team_pin']) ? $_POST['team_pin'] : '');
+            if ($pin === '') {
+                scan_finish($code, 'error', 'رمز تیم «' . $team['name'] . '» را وارد کنید. رمز را از برگزارکننده بگیرید.');
+            }
+            if ((string)$team['pin'] === '' || !hash_equals((string)$team['pin'], $pin)) {
+                record_rate_limit($pdo, 'pin_fail', $pinKey);
+                scan_finish($code, 'error', 'رمز تیم «' . $team['name'] . '» اشتباه است و ثبتی انجام نشد.');
+            }
+            set_pin_passed_team($pdo, $eventId, $team);
+        }
     }
 
     // قفل گوشی روی تیم: شناسه دستگاه باید از قبل (هنگام باز شدن صفحه اسکن) در کوکی تنظیم شده باشد
@@ -246,12 +303,7 @@ function handle_claim_submission($pdo, $tag) {
     if ($deviceLockOn) {
         $deviceId = get_device_id(false);
         if ($deviceId === null) {
-            flash_set('scan_status', [
-                'type' => 'error',
-                'message' => 'برای ثبت، کوکی‌های مرورگر باید فعال باشد. لطفاً صفحه را دوباره باز کنید (از حالت ناشناس/Incognito استفاده نکنید).',
-            ]);
-            header('Location: ' . scan_self_url($code));
-            exit;
+            scan_finish($code, 'error', 'برای ثبت، کوکی‌های مرورگر باید فعال باشد. لطفاً صفحه را دوباره باز کنید (از حالت ناشناس/Incognito استفاده نکنید).');
         }
     }
 
@@ -267,6 +319,13 @@ function handle_claim_submission($pdo, $tag) {
         }
         $colorId = $lockedTag['color_id'];
 
+        // وضعیت تگ ممکن است بین باز شدن صفحه و ثبت تغییر کرده باشد
+        $blocked = tag_block_reason($tag, $lockedTag['status']);
+        if ($blocked !== null) {
+            $pdo->rollBack();
+            scan_finish($code, 'warning', $blocked);
+        }
+
         // ۱.۱. قفل گوشی روی تیم: ثبت قفل (در اولین ثبت) و رد ثبت برای تیم دیگر
         if ($deviceLockOn) {
             $dHash = device_hash($deviceId);
@@ -278,51 +337,26 @@ function handle_claim_submission($pdo, $tag) {
             $lock = get_device_lock($pdo, $eventId, $deviceId);
             if ($lock && (int)$lock['team_id'] !== $teamId) {
                 $pdo->rollBack();
-                flash_set('scan_status', [
-                    'type' => 'error',
-                    'message' => 'این گوشی قبلاً برای «' . $lock['team_name'] . '» ثبت کرده و فقط برای همان تیم می‌تواند ثبت کند. در صورت اشتباه به برگزارکننده مراجعه کنید.',
-                ]);
-                header('Location: ' . scan_self_url($code));
-                exit;
+                scan_finish($code, 'error', 'این گوشی قبلاً برای «' . $lock['team_name'] . '» ثبت کرده و فقط برای همان تیم می‌تواند ثبت کند. در صورت اشتباه به برگزارکننده مراجعه کنید.');
             }
         }
 
-        // ۲. شمارش ثبت‌های قبلی تگ
-        $cntStmt = $pdo->prepare('SELECT COUNT(*) as cnt FROM claims WHERE tag_id = :tag_id');
-        $cntStmt->execute(['tag_id' => $tagId]);
-        $cntRow = $cntStmt->fetch();
-        $cntStmt->closeCursor();
-        $currentClaims = (int)$cntRow['cnt'];
-
-        // ۳. بررسی پر بودن ظرفیت ثبت‌های تگ
-        if ($currentClaims >= $positionsCount) {
-            $pdo->rollBack();
-            flash_set('scan_status', [
-                'type' => 'warning',
-                'message' => 'این تگ قبلاً توسط ' . fa_num($currentClaims) . ' تیم دیگر اسکن شده و دیگر امتیازی ندارد.',
-            ]);
-            header('Location: ' . scan_self_url($code));
-            exit;
-        }
-
-        // ۴. بررسی آیا این تیم قبلاً تگ را ثبت کرده است
-        $dupStmt = $pdo->prepare('SELECT id FROM claims WHERE tag_id = :tag_id AND team_id = :team_id LIMIT 1');
-        $dupStmt->execute(['tag_id' => $tagId, 'team_id' => $teamId]);
-        $dupRow = $dupStmt->fetch();
-        $dupStmt->closeCursor();
-        if ($dupRow) {
+        // ۲. بررسی آیا این تیم قبلاً تگ را ثبت کرده است (پیش از ظرفیت، تا پیام «تیم‌های دیگر» درست باشد)
+        if (db_val($pdo, 'SELECT id FROM claims WHERE tag_id = :tag_id AND team_id = :team_id LIMIT 1', ['tag_id' => $tagId, 'team_id' => $teamId]) !== null) {
             $pdo->rollBack();
             // تیم این گوشی مشخص شد؛ در اسکن‌های بعدی وضعیت «تیم شما ثبت کرده» نمایش داده می‌شود
             set_session_team($eventId, $teamId);
-            flash_set('scan_status', [
-                'type' => 'error',
-                'message' => 'این تگ قبلاً توسط تیم شما ثبت شده است.',
-            ]);
-            header('Location: ' . scan_self_url($code));
-            exit;
+            scan_finish($code, 'error', 'این تگ قبلاً توسط تیم شما ثبت شده است.');
         }
 
-        // ۵. درج رکورد ثبت با رتبه = تعداد فعلی + ۱
+        // ۳. شمارش ثبت‌های قبلی و بررسی پر بودن ظرفیت تگ
+        $currentClaims = (int)db_val($pdo, 'SELECT COUNT(*) FROM claims WHERE tag_id = :tag_id', ['tag_id' => $tagId]);
+        if ($currentClaims >= $positionsCount) {
+            $pdo->rollBack();
+            scan_finish($code, 'warning', 'این تگ قبلاً توسط ' . fa_num($currentClaims) . ' تیم دیگر اسکن شده و دیگر امتیازی ندارد.');
+        }
+
+        // ۴. درج رکورد ثبت با رتبه = تعداد فعلی + ۱
         $newRank = $currentClaims + 1;
         $nowUtc = gmdate('Y-m-d H:i:s');
 
@@ -338,80 +372,50 @@ function handle_claim_submission($pdo, $tag) {
         ]);
 
         $pdo->commit();
-
-        // به خاطر سپردن تیم این گوشی برای نمایش وضعیت «تیم شما این تگ را ثبت کرده» در اسکن‌های بعدی
-        set_session_team($eventId, $teamId);
-
-        // ۶. محاسبه امتیاز کسب‌شده برای نمایش به اسکن‌کننده
-        $earnedPoints = 0;
-        if (!empty($colorId)) {
-            $ptsStmt = $pdo->prepare('
-                SELECT points 
-                FROM color_points 
-                WHERE color_id = :color_id AND `rank` = :rank 
-                LIMIT 1
-            ');
-            $ptsStmt->execute([
-                'color_id' => $colorId,
-                'rank' => $newRank,
-            ]);
-            $ptsRow = $ptsStmt->fetch();
-            if ($ptsRow) {
-                $earnedPoints = (int)$ptsRow['points'];
-            }
-        }
-
-        // تنظیم پیام موفقیت همراه با پیام انگیزشی تصادفی
-        $succMotivation = function_exists('get_random_motivation_message') ? get_random_motivation_message() : '';
-
-        if ((int)$tag['show_result_to_scanner'] === 1) {
-            $rankWord = rank_to_words_fa($newRank);
-            $msg = 'ثبت شد! شما ' . $rankWord . ' تیمی هستید که این تگ را پیدا کرده‌اید و ' . fa_num($earnedPoints) . ' امتیاز گرفتید.';
-        } else {
-            $msg = 'ثبت شد ✓ با موفقیت برای تیم شما ذخیره گردید.';
-        }
-
-        flash_set('scan_status', [
-            'type' => 'success',
-            'message' => $msg,
-            'motivation_quote' => $succMotivation,
-        ]);
-
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
 
         // در صورت خطای یکتایی (Unique Constraint)، پیام دقیق داده شود
-        $chkDup = $pdo->prepare('SELECT id FROM claims WHERE tag_id = :tag_id AND team_id = :team_id LIMIT 1');
-        $chkDup->execute(['tag_id' => $tagId, 'team_id' => $teamId]);
-        if ($chkDup->fetch()) {
-            flash_set('scan_status', [
-                'type' => 'error',
-                'message' => 'این تگ قبلاً توسط تیم شما ثبت شده است.',
-            ]);
-        } else {
-            // ممکن است ظرفیت پر شده باشد
-            $chkCnt = $pdo->prepare('SELECT COUNT(*) as cnt FROM claims WHERE tag_id = :tag_id');
-            $chkCnt->execute(['tag_id' => $tagId]);
-            $cnt = (int)$chkCnt->fetch()['cnt'];
-            if ($cnt >= $positionsCount) {
-                flash_set('scan_status', [
-                    'type' => 'warning',
-                    'message' => 'این تگ قبلاً توسط ' . fa_num($cnt) . ' تیم دیگر اسکن شده و دیگر امتیازی ندارد.',
-                ]);
-            } else {
-                flash_set('scan_status', [
-                    'type' => 'error',
-                    'message' => 'خطایی در ثبت رخ داد. لطفاً مجدداً امتحان کنید.',
-                ]);
-            }
+        if (db_val($pdo, 'SELECT id FROM claims WHERE tag_id = :tag_id AND team_id = :team_id LIMIT 1', ['tag_id' => $tagId, 'team_id' => $teamId]) !== null) {
+            scan_finish($code, 'error', 'این تگ قبلاً توسط تیم شما ثبت شده است.');
         }
+        $cnt = (int)db_val($pdo, 'SELECT COUNT(*) FROM claims WHERE tag_id = :tag_id', ['tag_id' => $tagId]);
+        if ($cnt >= $positionsCount) {
+            scan_finish($code, 'warning', 'این تگ قبلاً توسط ' . fa_num($cnt) . ' تیم دیگر اسکن شده و دیگر امتیازی ندارد.');
+        }
+        error_log('Claim failed: ' . $e->getMessage());
+        scan_finish($code, 'error', 'خطایی در ثبت رخ داد. لطفاً مجدداً امتحان کنید.');
     }
 
-    // الگوی Post/Redirect/Get برای جلوگیری از ثبت مجدد با رفرش
-    header('Location: ' . scan_self_url($code));
-    exit;
+    // از اینجا ثبت قطعی شده است؛ خطای کارهای جانبی نباید نتیجه را «ناموفق» نشان دهد
+    try {
+        record_rate_limit($pdo, 'claim_ip', $ip);
+    } catch (PDOException $e) {
+        error_log('Rate limit record failed: ' . $e->getMessage());
+    }
+
+    // به خاطر سپردن تیم این گوشی برای نمایش وضعیت «تیم شما این تگ را ثبت کرده» در اسکن‌های بعدی
+    set_session_team($eventId, $teamId);
+
+    // ۵. محاسبه امتیاز کسب‌شده برای نمایش به اسکن‌کننده
+    $earnedPoints = 0;
+    if (!empty($colorId)) {
+        $earnedPoints = (int)db_val($pdo, 'SELECT points FROM color_points WHERE color_id = :color_id AND `rank` = :rank LIMIT 1', ['color_id' => $colorId, 'rank' => $newRank]);
+    }
+
+    // تنظیم پیام موفقیت همراه با پیام انگیزشی تصادفی
+    $succMotivation = get_random_motivation_message();
+
+    if ((int)$tag['show_result_to_scanner'] === 1) {
+        $rankWord = rank_to_words_fa($newRank);
+        $msg = 'ثبت شد! شما ' . $rankWord . ' تیمی هستید که این تگ را پیدا کرده‌اید و ' . fa_num($earnedPoints) . ' امتیاز گرفتید.';
+    } else {
+        $msg = 'ثبت شد ✓ با موفقیت برای تیم شما ذخیره گردید.';
+    }
+
+    scan_finish($code, 'success', $msg, ['motivation_quote' => $succMotivation]);
 }
 
 /**

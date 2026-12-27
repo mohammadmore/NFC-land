@@ -117,18 +117,30 @@ document.addEventListener('DOMContentLoaded', function () {
                             fd.delete(i.name);
                         }
                     });
-                    return fetch(form.action, { method: 'POST', body: fd, credentials: 'same-origin' });
+                    // با این هدر، سرور به‌جای انتقال، آدرس صفحه بعد را در JSON برمی‌گرداند تا پیام نتیجه گم نشود
+                    return fetch(form.action, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } });
                 })
                 .then(function (res) {
-                    window.location.href = res.url || window.location.href;
+                    return res.json().then(function (data) {
+                        if (data.redirect) {
+                            window.location.href = data.redirect;
+                            return;
+                        }
+                        // فرم منقضی‌شده: توکن تازه جایگزین می‌شود و عکس‌ها انتخاب‌شده می‌مانند
+                        const token = form.querySelector('input[name=csrf_token]');
+                        if (data.csrf && token) token.value = data.csrf;
+                        const err = new Error(data.error || '');
+                        err.userMessage = data.error;
+                        throw err;
+                    });
                 })
-                .catch(function () {
+                .catch(function (err) {
                     form.dataset.sending = '';
                     if (btn) {
                         btn.disabled = false;
                         btn.innerHTML = btnText;
                     }
-                    alert('ارسال انجام نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید (عکس‌ها هنوز انتخاب‌شده هستند).');
+                    alert(err && err.userMessage ? err.userMessage : 'ارسال انجام نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید (عکس‌ها هنوز انتخاب‌شده هستند).');
                 });
         });
     });

@@ -68,7 +68,14 @@ if (defined('APP_DEBUG') && APP_DEBUG) {
 // جلوگیری از نمایش صفحه خطای خام HTTP 500 آپاچی
 set_exception_handler(function($e) {
     error_log('Application Exception: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
-    http_response_code(500);
+    if (!headers_sent()) {
+        http_response_code(500);
+    }
+    if (function_exists('is_fetch_request') && is_fetch_request()) {
+        json_response(['error' => 'خطایی در سرور رخ داد و تغییرات ذخیره نشد. دوباره تلاش کنید.'], 500);
+    }
+    // پس از خطای یک فرم، لینک به صفحه خود فرم برمی‌گردد (آدرس فرم با GET باز نمی‌شود)
+    $retryUrl = $_SERVER['REQUEST_METHOD'] === 'POST' && function_exists('form_page_url') ? form_page_url() : $_SERVER['REQUEST_URI'];
     ?>
     <!DOCTYPE html>
     <html lang="fa" dir="rtl">
@@ -89,11 +96,11 @@ set_exception_handler(function($e) {
     <body>
         <div class="box">
             <h2>⚠️ خطایی در پردازش اطلاعات رخ داد</h2>
-            <p>درخواست شما با خطا مواجه شد. لطفاً به صفحه قبل بازگردید یا دسترسی پوشه داده‌ها (data) را بررسی کنید.</p>
+            <p>درخواست شما انجام نشد. چند لحظه دیگر دوباره تلاش کنید؛ اگر خطا تکرار شد به برگزارکننده خبر دهید (جزئیات در گزارش خطای هاست ثبت شده است).</p>
             <?php if (defined('APP_DEBUG') && APP_DEBUG): ?>
                 <div class="details"><?= htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') ?></div>
             <?php endif; ?>
-            <a href="javascript:history.back()" class="btn">← بازگشت به صفحه قبلی</a>
+            <a href="<?= htmlspecialchars($retryUrl, ENT_QUOTES, 'UTF-8') ?>" class="btn">تلاش دوباره</a>
         </div>
     </body>
     </html>
@@ -112,17 +119,24 @@ require_once __DIR__ . '/inc/admin.php';
 require_once __DIR__ . '/inc/export.php';
 require_once __DIR__ . '/inc/quotes.php';
 require_once __DIR__ . '/inc/users.php';
+require_once __DIR__ . '/inc/images.php';
 require_once __DIR__ . '/inc/venues.php';
 require_once __DIR__ . '/inc/field.php';
 
 // ارسال هدرهای امنیتی برای تمام پاسخ‌ها
 send_security_headers();
 
+// هر فیلد ورودی فقط شکل مورد انتظار خود را دارد (رشته یا آرایه)
+normalize_request_input();
+
 // راه‌اندازی نشست امن
 init_session();
 
 // دریافت اتصال پایگاه‌داده
 $pdo = get_db();
+
+// انتقال به HTTPS (در صورت فعال بودن گواهی روی دامنه)
+enforce_https($pdo);
 
 // استخراج مسیر درخواستی (Path) متناسب با BASE_PATH
 $requestUri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
@@ -139,9 +153,6 @@ if ($uri === '') {
     show_404();
 }
 
-// ==============================================================================
-// مسیرهای پنل مدیریت (/admin/...)
-// ==============================================================================
 // ==============================================================================
 // لیدربورد عمومی (/board/<token>) - فقط در صورت فعال بودن توسط ادمین
 // ==============================================================================
@@ -163,6 +174,7 @@ if (preg_match('#^board/([A-Za-z0-9_-]{22})(/data)?$#', $uri, $bMatch)) {
                 'team' => $row['team'],
                 'points_fa' => fa_num($row['points']),
                 'tags_fa' => fa_num($row['tags']),
+                'medal' => $row['medal'],
             ];
         }
         list($jd, $jt) = get_jalali_date_time_parts(gmdate('Y-m-d H:i:s'));
@@ -176,6 +188,9 @@ if (preg_match('#^board/([A-Za-z0-9_-]{22})(/data)?$#', $uri, $bMatch)) {
     exit;
 }
 
+// ==============================================================================
+// مسیرهای پنل مدیریت (/admin/...)
+// ==============================================================================
 if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
     $adminPath = trim(substr($uri, 5), '/'); // پس از 'admin'
 
@@ -183,8 +198,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
     if ($adminPath === 'login') {
         if (is_admin_logged_in()) {
             current_user($pdo);
-            header('Location: ' . staff_home_url());
-            exit;
+            redirect_to(staff_home_url());
         }
 
         $loginError = '';
@@ -194,8 +208,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             $password = isset($_POST['password']) ? $_POST['password'] : '';
             $loginRes = admin_login($pdo, $username, $password);
             if ($loginRes['success']) {
-                header('Location: ' . staff_home_url());
-                exit;
+                redirect_to(staff_home_url());
             } else {
                 $loginError = $loginRes['message'];
             }
@@ -205,15 +218,20 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             'page_title' => 'ورود به پنل مدیریت',
             'login_error' => $loginError,
             'username' => isset($_POST['username']) ? $_POST['username'] : '',
+            // مسیر رمز اولیه فقط تا پیش از اولین ورود نمایش داده می‌شود (خود رمز هرگز)
+            'initial_password_pending' => is_file(initial_password_file()),
         ]);
         exit;
     }
 
     // ۲. خروج (/admin/logout)
+    // فقط با دکمه خروج (POST): وگرنه یک لینک یا تصویر در سایت دیگر می‌توانست کاربر را خارج کند
     if ($adminPath === 'logout') {
-        admin_logout();
-        header('Location: ' . path_url('/admin/login'));
-        exit;
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            require_csrf();
+            admin_logout();
+        }
+        redirect_to(path_url('/admin/login'));
     }
 
     // از اینجا به بعد تمام بخش‌ها نیازمند لاگین کادر برگزاری (مدیر یا نصاب) هستند
@@ -222,8 +240,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
 
     // ریدایرکت /admin به صفحه شروع نقش کاربر
     if ($adminPath === '') {
-        header('Location: ' . staff_home_url());
-        exit;
+        redirect_to(staff_home_url());
     }
 
     // ۳. تغییر رمز عبور (/admin/password)
@@ -241,8 +258,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
                 $res = admin_change_password($pdo, $_SESSION['admin_id'], $current, $new);
                 if ($res['success']) {
                     flash_set('success', $res['message'], 'success');
-                    header('Location: ' . staff_home_url());
-                    exit;
+                    redirect_to(staff_home_url());
                 } else {
                     $pwdError = $res['message'];
                 }
@@ -274,6 +290,12 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         exit;
     }
 
+    // دانلود نسخه پشتیبان کل پایگاه‌داده
+    if ($adminPath === 'backup' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        require_csrf();
+        download_database_backup($pdo);
+    }
+
     // ۴. لیست رویدادها (/admin/events)
     if ($adminPath === 'events') {
         $sql = '
@@ -290,6 +312,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         render_view('admin_events', [
             'page_title' => 'مدیریت رویدادها',
             'events' => $events,
+            'can_download_db' => !db_is_mysql($pdo),
         ]);
         exit;
     }
@@ -303,18 +326,21 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         if ($positionsCount > 10) $positionsCount = 10;
         $showResult = !empty($_POST['show_result_to_scanner']) ? 1 : 0;
         $isActive = !empty($_POST['is_active']) ? 1 : 0;
+        $lockDeviceTeam = !empty($_POST['lock_device_team']) ? 1 : 0;
+        $requireTeamPin = !empty($_POST['require_team_pin']) ? 1 : 0;
 
         if ($name === '') {
             flash_set('error', 'نام رویداد نمی‌تواند خالی باشد.', 'error');
-            header('Location: ' . path_url('/admin/events'));
-            exit;
+            redirect_to(path_url('/admin/events'));
         }
 
         $stmt = $pdo->prepare('
-            INSERT INTO events (name, positions_count, show_result_to_scanner, is_active, public_board, board_token, created_at)
-            VALUES (:name, :positions, :show_res, :active, 0, :token, :created)
+            INSERT INTO events (name, positions_count, show_result_to_scanner, is_active, public_board, board_token, lock_device_team, require_team_pin, only_placed_tags, created_at)
+            VALUES (:name, :positions, :show_res, :active, 0, :token, :lock_device, :team_pin, 1, :created)
         ');
         $stmt->execute([
+            'lock_device' => $lockDeviceTeam,
+            'team_pin' => $requireTeamPin,
             'token' => generate_board_token(),
             'name' => $name,
             'positions' => $positionsCount,
@@ -325,8 +351,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         $newEventId = (int)$pdo->lastInsertId();
 
         flash_set('success', 'رویداد جدید با موفقیت ایجاد شد.', 'success');
-        header('Location: ' . path_url('/admin/events/' . $newEventId));
-        exit;
+        redirect_to(path_url('/admin/events/' . $newEventId));
     }
 
     // ۶. عملیات روی یک رویداد خاص (/admin/events/{id}/...)
@@ -349,12 +374,10 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             $newId = duplicate_event($pdo, $eventId);
             if ($newId) {
                 flash_set('success', 'رویداد کپی شد! توجه: تگ‌های رویداد جدید دارای کدهای کاملاً جدید هستند و باید مجدداً روی تگ‌های فیزیکی NFC نوشته شوند.', 'success');
-                header('Location: ' . path_url('/admin/events/' . $newId));
-                exit;
+                redirect_to(path_url('/admin/events/' . $newId));
             } else {
                 flash_set('error', 'خطا در کپی رویداد.', 'error');
-                header('Location: ' . path_url('/admin/events'));
-                exit;
+                redirect_to(path_url('/admin/events'));
             }
         }
 
@@ -365,20 +388,33 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             $delStmt->execute(['id' => $eventId]);
             delete_logo_file($event['logo_path']);
             flash_set('success', 'رویداد و کلیه اطلاعات مربوطه حذف شدند.', 'success');
-            header('Location: ' . path_url('/admin/events'));
-            exit;
+            redirect_to(path_url('/admin/events'));
         }
 
         // ۶.۲.۱. پاکسازی تمام ثبت‌ها و صفر کردن جدول امتیازات (جهت شروع مسابقه واقعی پس از تست)
         if ($subAction === 'reset-claims' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             require_csrf();
-            $resetStmt = $pdo->prepare('DELETE FROM claims WHERE tag_id IN (SELECT id FROM tags WHERE event_id = :eid)');
-            $resetStmt->execute(['eid' => $eventId]);
-            // قفل گوشی‌های تست‌کننده هم آزاد می‌شود تا در مسابقه واقعی مشکلی ایجاد نکند
-            $pdo->prepare('DELETE FROM device_locks WHERE event_id = :eid')->execute(['eid' => $eventId]);
-            flash_set('success', 'تمامی ثبت‌های آزمایشی این رویداد و قفل گوشی‌ها با موفقیت پاکسازی شدند و جدول امتیازات صفر گردید.', 'success');
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=leaderboard'));
-            exit;
+            $removed = reset_event_claims($pdo, $eventId, $me['id']);
+            if ($removed > 0) {
+                flash_set('success', fa_num($removed) . ' ثبت پاک شد و جدول امتیازات صفر گردید؛ قفل گوشی‌ها هم آزاد شد. نسخه پشتیبان این ثبت‌ها در تب «خروجی و پشتیبان» قابل بازگردانی است.', 'success');
+            } else {
+                clear_event_claims($pdo, $eventId);
+                flash_set('info', 'ثبتی برای پاکسازی وجود نداشت؛ قفل گوشی‌ها آزاد شد.', 'info');
+            }
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=leaderboard'));
+        }
+
+        // ۶.۲.۲. بازگردانی نسخه پشتیبان ثبت‌ها
+        if (preg_match('#^backups/(\d+)/restore$#', $subAction, $bkMatch) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+            require_csrf();
+            $res = restore_event_claims($pdo, $eventId, (int)$bkMatch[1], $me['id']);
+            if ($res === null) {
+                flash_set('error', 'این نسخه پشتیبان پیدا نشد.', 'error');
+            } else {
+                flash_set('success', fa_num($res['restored']) . ' ثبت بازگردانده شد.'
+                    . ($res['skipped'] > 0 ? ' ' . fa_num($res['skipped']) . ' ثبت مربوط به تگ یا تیم حذف‌شده بود و بازنگشت.' : ''), 'success');
+            }
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=export'));
         }
 
         // ۶.۳. به‌روزرسانی تنظیمات رویداد
@@ -393,6 +429,8 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             $logoTintMode = !empty($_POST['logo_tint_mode']) ? 1 : 0;
             $publicBoard = !empty($_POST['public_board']) ? 1 : 0;
             $lockDeviceTeam = !empty($_POST['lock_device_team']) ? 1 : 0;
+            $requireTeamPin = !empty($_POST['require_team_pin']) ? 1 : 0;
+            $onlyPlacedTags = !empty($_POST['only_placed_tags']) ? 1 : 0;
             // پالت رنگ برند رویداد (اگر برابر پالت پیش‌فرض باشد، خالی ذخیره می‌شود تا از پیش‌فرض پیروی کند)
             $brand = [null, null, null];
             if (empty($_POST['brand_reset'])) {
@@ -417,8 +455,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
 
             if ($name === '') {
                 flash_set('error', 'نام رویداد نمی‌تواند خالی باشد.', 'error');
-                header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=settings'));
-                exit;
+                redirect_to(path_url('/admin/events/' . $eventId . '?tab=settings'));
             }
 
             // اعتبارسنجی: کاهش به عددی کمتر از بیشترین rank ثبت‌شده مجاز نیست
@@ -434,8 +471,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
 
             if ($newPositions < $maxRank) {
                 flash_set('error', 'امکان کاهش تعداد جایگاه‌ها به کمتر از ' . fa_num($maxRank) . ' وجود ندارد، زیرا قبلاً ثبتی در این رتبه انجام شده است.', 'error');
-                header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=settings'));
-                exit;
+                redirect_to(path_url('/admin/events/' . $eventId . '?tab=settings'));
             }
 
             $currentLogo = $event['logo_path'];
@@ -454,53 +490,71 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
 
             $boardToken = !empty($event['board_token']) ? $event['board_token'] : generate_board_token();
 
-            $upStmt = $pdo->prepare('
-                UPDATE events 
-                SET name = :name, positions_count = :positions, show_result_to_scanner = :show_res, is_active = :active,
-                    logo_path = :logo_path, logo_tint_mode = :tint_mode, public_board = :public_board, board_token = :board_token,
-                    lock_device_team = :lock_device, venue_id = :venue_id,
-                    brand_1 = :b1, brand_2 = :b2, brand_3 = :b3
-                WHERE id = :id
-            ');
-            $upStmt->execute([
-                'name' => $name,
-                'positions' => $newPositions,
-                'show_res' => $showResult,
-                'active' => $isActive,
-                'logo_path' => $newLogoPath,
-                'tint_mode' => $logoTintMode,
-                'public_board' => $publicBoard,
-                'board_token' => $boardToken,
-                'lock_device' => $lockDeviceTeam,
-                'venue_id' => $venueId,
-                'b1' => $brand[0],
-                'b2' => $brand[1],
-                'b3' => $brand[2],
-                'id' => $eventId,
-            ]);
+            $oldVenue = !empty($event['venue_id']) ? (int)$event['venue_id'] : null;
+            begin_write($pdo);
+            try {
+                $upStmt = $pdo->prepare('
+                    UPDATE events 
+                    SET name = :name, positions_count = :positions, show_result_to_scanner = :show_res, is_active = :active,
+                        logo_path = :logo_path, logo_tint_mode = :tint_mode, public_board = :public_board, board_token = :board_token,
+                        lock_device_team = :lock_device, require_team_pin = :team_pin, only_placed_tags = :only_placed, venue_id = :venue_id,
+                        brand_1 = :b1, brand_2 = :b2, brand_3 = :b3
+                    WHERE id = :id
+                ');
+                $upStmt->execute([
+                    'name' => $name,
+                    'positions' => $newPositions,
+                    'show_res' => $showResult,
+                    'active' => $isActive,
+                    'logo_path' => $newLogoPath,
+                    'tint_mode' => $logoTintMode,
+                    'public_board' => $publicBoard,
+                    'board_token' => $boardToken,
+                    'lock_device' => $lockDeviceTeam,
+                    'team_pin' => $requireTeamPin,
+                    'only_placed' => $onlyPlacedTags,
+                    'venue_id' => $venueId,
+                    'b1' => $brand[0],
+                    'b2' => $brand[1],
+                    'b3' => $brand[2],
+                    'id' => $eventId,
+                ]);
+
+                // تغییر محل برگزاری: اتصال تگ‌ها به نقطه‌های محل قبلی و تقسیم کار آن برداشته می‌شود
+                $detached = ($oldVenue !== null && $oldVenue !== $venueId) ? detach_event_from_venue($pdo, $eventId, $me['id']) : 0;
+
+                // ساخت ردیف‌های امتیاز برای جایگاه‌های تازه اضافه‌شده
+                if ($newPositions > (int)$event['positions_count']) {
+                    seed_color_points($pdo, $eventId, $newPositions);
+                }
+                if ($requireTeamPin === 1) {
+                    ensure_team_pins($pdo, $eventId);
+                }
+                $pdo->commit();
+            } catch (Exception $ex) {
+                $pdo->rollBack();
+                if ($newLogoPath !== $currentLogo) {
+                    delete_logo_file($newLogoPath);
+                }
+                throw $ex;
+            }
 
             if ($newLogoPath !== $currentLogo) {
                 delete_logo_file($currentLogo);
             }
-
-            // تغییر محل برگزاری: اتصال تگ‌های نصب‌شده به نقطه‌های محل قبلی برداشته می‌شود
-            $oldVenue = !empty($event['venue_id']) ? (int)$event['venue_id'] : null;
-            if ($oldVenue !== $venueId && $oldVenue !== null) {
-                $det = $pdo->prepare("UPDATE tags SET spot_id = NULL, status = 'new', placed_at = NULL, placed_by = NULL, verified_at = NULL, verified_by = NULL WHERE event_id = :e AND spot_id IS NOT NULL");
-                $det->execute(['e' => $eventId]);
-                if ($det->rowCount() > 0) {
-                    flash_set('warning', 'محل برگزاری تغییر کرد و محل نصب ' . fa_num($det->rowCount()) . ' تگ پاک شد؛ این تگ‌ها باید دوباره نصب شوند.', 'warning');
-                }
+            $notes = [];
+            if ($detached > 0) {
+                $notes[] = 'محل برگزاری تغییر کرد و محل نصب ' . fa_num($detached) . ' تگ پاک شد؛ این تگ‌ها باید دوباره نصب شوند.';
             }
-
-            // ساخت ردیف‌های امتیاز برای جایگاه‌های تازه اضافه‌شده
-            if ($newPositions > (int)$event['positions_count']) {
-                seed_color_points($pdo, $eventId, $newPositions);
+            if ($requireTeamPin === 1 && (int)$event['require_team_pin'] !== 1) {
+                $notes[] = 'رمز تیم فعال شد. رمز هر تیم را از تب «تیم‌ها» بردارید و پیش از شروع مسابقه به خود تیم بدهید.';
+            }
+            if (!empty($notes)) {
+                flash_set('warning', trim((!empty($upload['error']) ? $upload['error'] . ' ' : '') . implode(' ', $notes)), 'warning');
             }
 
             flash_set('success', 'تنظیمات رویداد با موفقیت ذخیره شد.', 'success');
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=settings'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=settings'));
         }
 
         // ۶.۳.۱. ساخت لینک جدید برای لیدربورد عمومی (لینک قبلی باطل می‌شود)
@@ -508,8 +562,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             require_csrf();
             $pdo->prepare('UPDATE events SET board_token = :t WHERE id = :id')->execute(['t' => generate_board_token(), 'id' => $eventId]);
             flash_set('success', 'لینک جدید لیدربورد عمومی ساخته شد و لینک قبلی دیگر کار نمی‌کند.', 'success');
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=settings'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=settings'));
         }
 
         // ۶.۴. افزودن رنگ جدید
@@ -539,8 +592,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             } else {
                 flash_set('error', 'نام رنگ نمی‌تواند خالی باشد.', 'error');
             }
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=colors'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=colors'));
         }
 
         // ۶.۵. حذف رنگ
@@ -548,22 +600,25 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             require_csrf();
             $delColorId = (int)$cMatch[1];
 
+            // امتیازهایی که با حذف این رنگ از بین می‌روند، در پیام نتیجه گفته می‌شود
+            $lostClaims = (int)db_val($pdo, 'SELECT COUNT(*) FROM claims cl INNER JOIN tags tg ON tg.id = cl.tag_id WHERE tg.color_id = :c AND tg.event_id = :e', ['c' => $delColorId, 'e' => $eventId]);
+
             // رنگ حذف شود (کلید خارجی تگ‌ها ON DELETE SET NULL است)
             $delStmt = $pdo->prepare('DELETE FROM colors WHERE id = :id AND event_id = :eid');
             $delStmt->execute(['id' => $delColorId, 'eid' => $eventId]);
 
             if ($delStmt->rowCount() > 0) {
-                flash_set('warning', 'رنگ حذف شد و تگ‌های آن بدون رنگ شدند.', 'warning');
+                flash_set('warning', 'رنگ حذف شد و تگ‌های آن بدون رنگ شدند.' . ($lostClaims > 0 ? ' ' . fa_num($lostClaims) . ' ثبت روی این تگ‌ها دیگر امتیازی ندارد؛ برای برگشت امتیازها، به تگ‌ها رنگ بدهید.' : ''), 'warning');
             } else {
                 flash_set('error', 'رنگ موردنظر پیدا نشد.', 'error');
             }
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=colors'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=colors'));
         }
 
         // ۶.۶. ذخیره کل جدول ماتریس رنگ‌ها و امتیازات
         if ($subAction === 'colors/update-points' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             require_csrf();
+            require_complete_form(path_url('/admin/events/' . $eventId . '?tab=colors'));
             $colorsData = (isset($_POST['colors']) && is_array($_POST['colors'])) ? $_POST['colors'] : [];
             $pointsData = (isset($_POST['points']) && is_array($_POST['points'])) ? $_POST['points'] : [];
             $maxPositions = (int)$event['positions_count'];
@@ -584,7 +639,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
                 $insOrUpPt = $pdo->prepare('INSERT OR REPLACE INTO color_points (color_id, `rank`, points) VALUES (:cid, :rank, :pts)');
             }
 
-            $pdo->beginTransaction();
+            begin_write($pdo);
             try {
                 foreach ($colorsData as $cid => $cItem) {
                     $cid = (int)$cid;
@@ -625,8 +680,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             }
 
             flash_set('success', 'جدول رنگ‌ها و امتیازات با موفقیت به‌روزرسانی شد.', 'success');
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=colors'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=colors'));
         }
 
         // ۶.۷. افزودن گروهی تیم‌ها
@@ -636,24 +690,26 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             $lines = explode("\n", str_replace("\r", '', $text));
             $added = 0;
 
-            $driver = defined('DB_DRIVER') ? DB_DRIVER : 'sqlite';
-            if ($driver === 'sqlite') {
-                $insTm = $pdo->prepare('INSERT OR IGNORE INTO teams (event_id, name) VALUES (:eid, :name)');
-            } else {
-                $insTm = $pdo->prepare('INSERT IGNORE INTO teams (event_id, name) VALUES (:eid, :name)');
-            }
-
-            foreach ($lines as $line) {
-                $tName = str_limit_u($line, 100);
-                if ($tName !== '') {
-                    $insTm->execute(['eid' => $eventId, 'name' => $tName]);
-                    if ($insTm->rowCount() > 0) $added++;
+            $insTm = $pdo->prepare('INSERT ' . (db_is_mysql($pdo) ? 'IGNORE' : 'OR IGNORE') . ' INTO teams (event_id, name, pin) VALUES (:eid, :name, :pin)');
+            $skipped = 0;
+            begin_write($pdo);
+            try {
+                foreach ($lines as $line) {
+                    $tName = str_limit_u($line, 100);
+                    if ($tName !== '') {
+                        $insTm->execute(['eid' => $eventId, 'name' => $tName, 'pin' => generate_team_pin()]);
+                        $insTm->rowCount() > 0 ? $added++ : $skipped++;
+                    }
                 }
+                $pdo->commit();
+            } catch (Exception $ex) {
+                $pdo->rollBack();
+                throw $ex;
             }
 
-            flash_set('success', fa_num($added) . ' تیم با موفقیت اضافه شدند.', 'success');
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=teams'));
-            exit;
+            $skipNote = $skipped > 0 ? ' ' . fa_num($skipped) . ' نام تکراری اضافه نشد.' : '';
+            flash_set($added > 0 ? 'success' : 'warning', ($added > 0 ? fa_num($added) . ' تیم با موفقیت اضافه شد.' : 'تیم جدیدی اضافه نشد.') . $skipNote, $added > 0 ? 'success' : 'warning');
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=teams'));
         }
 
         // ۶.۸. افزودن تک تیم
@@ -662,41 +718,23 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             $tName = isset($_POST['name']) ? str_limit_u($_POST['name'], 100) : '';
             if ($tName !== '') {
                 try {
-                    $insTm = $pdo->prepare('INSERT INTO teams (event_id, name) VALUES (:eid, :name)');
-                    $insTm->execute(['eid' => $eventId, 'name' => $tName]);
+                    $insTm = $pdo->prepare('INSERT INTO teams (event_id, name, pin) VALUES (:eid, :name, :pin)');
+                    $insTm->execute(['eid' => $eventId, 'name' => $tName, 'pin' => generate_team_pin()]);
                     flash_set('success', 'تیم با موفقیت اضافه شد.', 'success');
                 } catch (PDOException $e) {
+                    if (db_val($pdo, 'SELECT id FROM teams WHERE event_id = :e AND name = :n', ['e' => $eventId, 'n' => $tName]) === null) {
+                        throw $e;
+                    }
                     flash_set('error', 'تیمی با این نام در این رویداد قبلاً ثبت شده است.', 'error');
                 }
             }
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=teams'));
-            exit;
-        }
-
-        // ۶.۹. ویرایش نام تیم
-        if (preg_match('#^teams/(\d+)/update$#', $subAction, $tMatch) && $_SERVER['REQUEST_METHOD'] === 'POST') {
-            require_csrf();
-            $teamId = (int)$tMatch[1];
-            $tName = isset($_POST['name']) ? str_limit_u($_POST['name'], 100) : '';
-            if ($tName !== '') {
-                try {
-                    $upTm = $pdo->prepare('UPDATE teams SET name = :name WHERE id = :id AND event_id = :eid');
-                    $upTm->execute(['name' => $tName, 'id' => $teamId, 'eid' => $eventId]);
-                    flash_set('success', 'نام تیم ویرایش شد.', 'success');
-                } catch (PDOException $e) {
-                    flash_set('error', 'تیم دیگری با این نام در این رویداد وجود دارد.', 'error');
-                }
-            } else {
-                flash_set('error', 'نام تیم نمی‌تواند خالی باشد.', 'error');
-            }
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=teams'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=teams'));
         }
 
         // ۶.۹.۱. ویرایش گروهی نام تیم‌ها (یک دکمه ذخیره برای کل جدول)
         if ($subAction === 'teams/update-bulk' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             require_csrf();
-            $rows = (isset($_POST['teams']) && is_array($_POST['teams'])) ? $_POST['teams'] : [];
+            $rows = bulk_rows('teams', path_url('/admin/events/' . $eventId . '?tab=teams'));
             $upTm = $pdo->prepare('UPDATE teams SET name = :name WHERE id = :id AND event_id = :eid AND name <> :name2');
             $changed = 0;
             $failed = [];
@@ -704,6 +742,10 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
                 if (!is_array($row)) continue;
                 $tName = isset($row['name']) ? str_limit_u($row['name'], 100) : '';
                 if ($tName === '') continue;
+                if (db_val($pdo, 'SELECT id FROM teams WHERE event_id = :e AND name = :n AND id <> :id', ['e' => $eventId, 'n' => $tName, 'id' => (int)$tmId]) !== null) {
+                    $failed[] = $tName;
+                    continue;
+                }
                 try {
                     $upTm->execute(['name' => $tName, 'name2' => $tName, 'id' => (int)$tmId, 'eid' => $eventId]);
                     $changed += $upTm->rowCount();
@@ -715,8 +757,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
                 flash_set('error', 'این نام‌ها تکراری هستند و ذخیره نشدند: ' . implode('، ', $failed), 'error');
             }
             flash_set('success', $changed > 0 ? fa_num($changed) . ' نام تیم به‌روزرسانی شد.' : 'تغییر دیگری برای ذخیره وجود نداشت.', $changed > 0 ? 'success' : 'info');
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=teams'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=teams'));
         }
 
         // ۶.۱۰. حذف تیم
@@ -728,8 +769,21 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             } else {
                 flash_set('error', 'حذف تیم انجام نشد. تیم پیدا نشد یا خطایی رخ داد.', 'error');
             }
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=teams'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=teams'));
+        }
+
+        // رمز جدید برای یک تیم (رمز قبلی و گوشی‌هایی که با آن وارد شده‌اند از کار می‌افتند)
+        if (preg_match('#^teams/(\d+)/new-pin$#', $subAction, $tMatch) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+            require_csrf();
+            $newPin = generate_team_pin();
+            $tmName = db_val($pdo, 'SELECT name FROM teams WHERE id = :id AND event_id = :e', ['id' => (int)$tMatch[1], 'e' => $eventId]);
+            if ($tmName === null) {
+                flash_set('error', 'تیم پیدا نشد.', 'error');
+            } else {
+                db_run($pdo, 'UPDATE teams SET pin = :p WHERE id = :id', ['p' => $newPin, 'id' => (int)$tMatch[1]]);
+                flash_set('success', 'رمز جدید تیم «' . $tmName . '»: ' . $newPin . ' — رمز قبلی دیگر کار نمی‌کند.', 'success');
+            }
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=teams'));
         }
 
         // ۶.۱۰.۱. آزادسازی گوشی‌های قفل‌شده روی یک تیم (مثلاً اگر گوشی اشتباهی برای تیم دیگری ثبت کرده باشد)
@@ -738,8 +792,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             $rd = $pdo->prepare('DELETE FROM device_locks WHERE team_id = :tid AND event_id = :eid');
             $rd->execute(['tid' => (int)$tMatch[1], 'eid' => $eventId]);
             flash_set('success', fa_num($rd->rowCount()) . ' گوشی از قفل این تیم آزاد شد.', 'success');
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=teams'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=teams'));
         }
 
         // ۶.۱۰.۲. آزادسازی قفل تمام گوشی‌های رویداد
@@ -748,8 +801,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             $rd = $pdo->prepare('DELETE FROM device_locks WHERE event_id = :eid');
             $rd->execute(['eid' => $eventId]);
             flash_set('success', 'قفل ' . fa_num($rd->rowCount()) . ' گوشی آزاد شد.', 'success');
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=teams'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=teams'));
         }
 
         // ۶.۱۱. درخواست AJAX جزئیات ثبت‌های یک تیم
@@ -809,8 +861,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             }
 
             flash_set('success', fa_num($count) . ' تگ با موفقیت ساخته شد.', 'success');
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=tags'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=tags'));
         }
 
         // ۶.۱۳. افزودن تگ تکی
@@ -834,21 +885,20 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
                 ]);
                 flash_set('success', 'تگ با موفقیت اضافه شد.', 'success');
             }
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=tags'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=tags'));
         }
 
         // ۶.۱۳.۱. ویرایش گروهی نام و رنگ تگ‌ها (یک دکمه ذخیره برای کل جدول)
         if ($subAction === 'tags/update-bulk' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             require_csrf();
-            $rows = (isset($_POST['tags']) && is_array($_POST['tags'])) ? $_POST['tags'] : [];
+            $rows = bulk_rows('tags', path_url('/admin/events/' . $eventId . '?tab=tags'));
             $colStmt = $pdo->prepare('SELECT id FROM colors WHERE event_id = :eid');
             $colStmt->execute(['eid' => $eventId]);
             $validColors = array_map('intval', $colStmt->fetchAll(PDO::FETCH_COLUMN));
 
             $upTag = $pdo->prepare('UPDATE tags SET name = :name, color_id = :cid WHERE id = :id AND event_id = :eid AND (name <> :name2 OR COALESCE(color_id, 0) <> COALESCE(:cid2, 0))');
             $changed = 0;
-            $pdo->beginTransaction();
+            begin_write($pdo);
             try {
                 foreach ($rows as $tid => $row) {
                     if (!is_array($row)) continue;
@@ -864,8 +914,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
                 throw $ex;
             }
             flash_set('success', $changed > 0 ? fa_num($changed) . ' تگ به‌روزرسانی شد.' : 'تغییری برای ذخیره وجود نداشت.', $changed > 0 ? 'success' : 'info');
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=tags'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=tags'));
         }
 
         // ۶.۱۳.۲. صفحه چاپ برچسب‌ها و QR کد تگ‌ها
@@ -886,40 +935,19 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             exit;
         }
 
-        // ۶.۱۴. ویرایش نام و رنگ تگ
-        if (preg_match('#^tags/(\d+)/update$#', $subAction, $tgMatch) && $_SERVER['REQUEST_METHOD'] === 'POST') {
-            require_csrf();
-            $tagId = (int)$tgMatch[1];
-            $tName = isset($_POST['name']) ? str_limit_u($_POST['name'], 100) : '';
-            $colorId = valid_event_color_id($pdo, $eventId, isset($_POST['color_id']) ? $_POST['color_id'] : null);
-
-            if ($tName !== '') {
-                $upTag = $pdo->prepare('UPDATE tags SET name = :name, color_id = :cid WHERE id = :id AND event_id = :eid');
-                $upTag->execute([
-                    'name' => $tName,
-                    'cid' => $colorId,
-                    'id' => $tagId,
-                    'eid' => $eventId,
-                ]);
-                flash_set('success', 'تگ با موفقیت به‌روزرسانی شد.', 'success');
-            }
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=tags'));
-            exit;
-        }
-
         // ۶.۱۵. حذف تگ
         if (preg_match('#^tags/(\d+)/delete$#', $subAction, $tgMatch) && $_SERVER['REQUEST_METHOD'] === 'POST') {
             require_csrf();
             $tagId = (int)$tgMatch[1];
+            $lostClaims = (int)db_val($pdo, 'SELECT COUNT(*) FROM claims WHERE tag_id = :t', ['t' => $tagId]);
             $delTag = $pdo->prepare('DELETE FROM tags WHERE id = :id AND event_id = :eid');
             $delTag->execute(['id' => $tagId, 'eid' => $eventId]);
             if ($delTag->rowCount() > 0) {
-                flash_set('success', 'تگ با موفقیت حذف شد و پیوند آن باطل گردید.', 'success');
+                flash_set('success', 'تگ با موفقیت حذف شد و پیوند آن باطل گردید.' . ($lostClaims > 0 ? ' ' . fa_num($lostClaims) . ' ثبت آن هم حذف شد و از امتیاز تیم‌ها کم شد.' : ''), 'success');
             } else {
                 flash_set('error', 'تگ موردنظر پیدا نشد.', 'error');
             }
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=tags'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=tags'));
         }
 
         // ۶.۱۶. حذف ثبت تگ و بازشماری رتبه‌ها
@@ -931,8 +959,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             } else {
                 flash_set('error', 'حذف ثبت انجام نشد. ثبت پیدا نشد یا خطایی رخ داد.', 'error');
             }
-            header('Location: ' . path_url('/admin/events/' . $eventId . '?tab=leaderboard'));
-            exit;
+            redirect_to(path_url('/admin/events/' . $eventId . '?tab=leaderboard'));
         }
 
         // ۶.۱۷. خروجی اکسل لیدربورد
@@ -951,6 +978,17 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         if ($subAction === 'export/tags') {
             export_tags_csv($pdo, $eventId);
             exit;
+        }
+
+        // خروجی تیم‌ها همراه با رمز
+        if ($subAction === 'export/teams') {
+            export_teams_csv($pdo, $event);
+            exit;
+        }
+
+        // هر زیرمسیر ناشناخته دیگر -> ۴۰۴
+        if ($subAction !== '') {
+            show_404();
         }
 
         // ۶.۱۹. نمایش صفحه تب‌های مدیریت رویداد (پیش‌فرض)
@@ -1009,7 +1047,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
 
         render_view('admin_event', [
             'venues' => $venuesList,
-            'page_title' => 'مدیریت ' . e($event['name']),
+            'page_title' => 'مدیریت ' . $event['name'],
             'event' => $event,
             'colors' => $colors,
             'points_matrix' => $pointsMatrix,
@@ -1017,6 +1055,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             'tags' => $tags,
             'leaderboard' => $leaderboard,
             'claims_by_tag' => $claimsByTag,
+            'claim_backups' => db_all($pdo, 'SELECT b.id, b.reason, b.claims_count, b.created_at, a.username, a.display_name FROM claim_backups b LEFT JOIN admins a ON a.id = b.created_by WHERE b.event_id = :e ORDER BY b.id DESC', ['e' => $eventId]),
         ]);
         exit;
     }

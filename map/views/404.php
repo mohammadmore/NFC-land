@@ -14,10 +14,12 @@ if (!defined('APP_INIT')) {
         <p class="error-desc text-muted">
             آدرس مورد نظر شما در سامانه وجود ندارد یا کد تگ معتبر نمی‌باشد.
         </p>
-        <div class="error-actions mt-4">
-            <a href="<?= e(path_url('/admin/events')) ?>" class="btn btn-outline-primary">
-                ورود به صفحه اصلی
-            </a>
-        </div>
+        <?php if (function_exists('is_admin_logged_in') && is_admin_logged_in()): ?>
+            <div class="error-actions mt-4">
+                <a href="<?= e(staff_home_url()) ?>" class="btn btn-outline-primary">بازگشت به پنل</a>
+            </div>
+        <?php else: ?>
+            <p class="error-desc text-muted">اگر تگ مسابقه را لمس کرده‌اید، دوباره آن را اسکن کنید یا به برگزارکننده خبر دهید.</p>
+        <?php endif; ?>
     </div>
 </div>

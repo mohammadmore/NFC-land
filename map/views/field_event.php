@@ -110,7 +110,7 @@ $done = $counts['placed'] + $counts['verified'] + $counts['collected'] + $counts
     <div class="alert alert-warning">
         <div class="alert-content" style="flex-wrap: wrap; gap: 0.5rem;">
             <span>پس از پایان جمع‌آوری، تگ‌هایی که پیدا نشدند را یک‌جا «گم‌شده» ثبت کنید تا گزارش نهایی آماده شود.</span>
-            <form method="POST" action="<?= e(path_url($base . '/close-collection')) ?>" class="inline-form" onsubmit="return confirm('<?= fa_num($counts['placed'] + $counts['verified']) ?> تگ جمع‌آوری‌نشده «گم‌شده» ثبت شوند؟');">
+            <form method="POST" action="<?= e(path_url($base . '/close-collection')) ?>" class="inline-form" data-confirm="<?= fa_num($counts['placed'] + $counts['verified']) ?> تگ جمع‌آوری‌نشده «گم‌شده» ثبت شوند؟">
                 <?= csrf_field() ?>
                 <button type="submit" class="btn btn-sm btn-danger">پایان جمع‌آوری</button>
             </form>

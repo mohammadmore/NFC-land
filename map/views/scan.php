@@ -7,8 +7,8 @@ if (!defined('APP_INIT')) {
     die('دسترسی مستقیم مجاز نیست.');
 }
 
-$colorHex = normalize_hex(isset($tag['color_hex']) ? $tag['color_hex'] : '', '#eab308');
-$colorName = !empty($tag['color_name']) ? $tag['color_name'] : 'طلایی ویژه';
+$colorHex = normalize_hex(isset($tag['color_hex']) ? $tag['color_hex'] : '');
+$colorName = !empty($tag['color_name']) ? $tag['color_name'] : 'بدون رنگ';
 $palette = !empty($palette) ? $palette : get_tag_color_palette($colorHex);
 $logoPath = !empty($tag['logo_path']) ? $tag['logo_path'] : null;
 $logoTintMode = isset($tag['logo_tint_mode']) ? (int)$tag['logo_tint_mode'] : 1;
@@ -94,7 +94,7 @@ $body_class = 'is-scan-view';
                 <?php endif; ?>
 
                 <?php if (!empty($is_inactive)): ?>
-                    <!-- رویداد غیرفعال است -->
+                    <!-- رویداد غیرفعال است یا این تگ فعلاً در مسابقه نیست -->
                     <div class="status-box status-warning glass-status-box">
                         <div class="status-icon">🔒</div>
                         <div class="status-text"><?= e($status_message) ?></div>
@@ -140,36 +140,47 @@ $body_class = 'is-scan-view';
                         <form id="claimForm" method="POST" action="<?= e(scan_self_url($tag['code'])) ?>" class="claim-form">
                             <?= csrf_field() ?>
 
+                            <?php
+                                $canSwitch = empty($locked_team) || !empty($locked_team['can_switch']);
+                                $listHidden = !empty($locked_team);
+                            ?>
+                            <input type="hidden" name="team_id" id="teamIdInput" value="<?= !empty($locked_team) ? (int)$locked_team['team_id'] : '' ?>">
                             <?php if (!empty($locked_team)): ?>
-                                <input type="hidden" name="team_id" id="teamIdInput" value="<?= (int)$locked_team['team_id'] ?>">
-                                <p class="claim-instruction">این گوشی برای «<strong><?= e($locked_team['team_name']) ?></strong>» ثبت شده است.</p>
-                                <button type="button" class="btn btn-tag-gradient btn-block btn-lg team-pick-locked" data-team-id="<?= (int)$locked_team['team_id'] ?>" data-team-name="<?= e($locked_team['team_name']) ?>">
-                                    <span class="btn-shine"></span>
-                                    <span class="btn-text">ثبت این تگ برای «<?= e($locked_team['team_name']) ?>»</span>
-                                </button>
-                            <?php elseif (empty($teams)): ?>
+                                <div id="lockedTeamBox">
+                                    <p class="claim-instruction">این گوشی برای «<strong><?= e($locked_team['team_name']) ?></strong>» ثبت شده است.</p>
+                                    <button type="button" class="btn btn-tag-gradient btn-block btn-lg team-pick-locked" data-team-id="<?= (int)$locked_team['team_id'] ?>" data-team-name="<?= e($locked_team['team_name']) ?>">
+                                        <span class="btn-shine"></span>
+                                        <span class="btn-text">ثبت این تگ برای «<?= e($locked_team['team_name']) ?>»</span>
+                                    </button>
+                                    <?php if ($canSwitch): ?>
+                                        <button type="button" id="btnSwitchTeam" class="btn btn-glass-secondary btn-block mt-2">تیم من این نیست</button>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endif; ?>
+                            <?php if (empty($teams)): ?>
                                 <div class="status-box status-info glass-status-box">
                                     <div class="status-icon">ℹ</div>
                                     <div class="status-text">هنوز تیمی برای این رویداد تعریف نشده است. لطفاً به برگزارکننده اطلاع دهید.</div>
                                 </div>
-                            <?php else: ?>
-                                <input type="hidden" name="team_id" id="teamIdInput" value="">
-                                <p class="claim-instruction">تیم خود را انتخاب کنید:</p>
-                                <?php if (!empty($device_lock_enabled)): ?>
-                                    <p class="claim-note">⚠️ این گوشی پس از اولین ثبت، فقط برای همان تیم می‌تواند ثبت کند.</p>
-                                <?php endif; ?>
-                                <?php if (count($teams) > 6): ?>
-                                    <input type="search" id="teamSearch" class="form-control glass-input" placeholder="🔍 جستجوی نام تیم..." autocomplete="off" aria-label="جستجوی نام تیم">
-                                <?php endif; ?>
-                                <div class="team-pick-list" id="teamPickList" role="list">
-                                    <?php foreach ($teams as $t): ?>
-                                        <button type="button" class="team-pick" role="listitem" data-team-id="<?= (int)$t['id'] ?>" data-team-name="<?= e($t['name']) ?>">
-                                            <span class="team-pick-name"><?= e($t['name']) ?></span>
-                                            <span class="team-pick-arrow">←</span>
-                                        </button>
-                                    <?php endforeach; ?>
+                            <?php elseif ($canSwitch): ?>
+                                <div id="teamPickBox"<?= $listHidden ? ' hidden' : '' ?>>
+                                    <p class="claim-instruction">تیم خود را انتخاب کنید:</p>
+                                    <?php if (!empty($device_lock_enabled)): ?>
+                                        <p class="claim-note">⚠️ این گوشی پس از اولین ثبت، فقط برای همان تیم می‌تواند ثبت کند.</p>
+                                    <?php endif; ?>
+                                    <?php if (count($teams) > 6): ?>
+                                        <input type="search" id="teamSearch" class="form-control glass-input" placeholder="🔍 جستجوی نام تیم..." autocomplete="off" aria-label="جستجوی نام تیم">
+                                    <?php endif; ?>
+                                    <div class="team-pick-list" id="teamPickList" role="list">
+                                        <?php foreach ($teams as $t): ?>
+                                            <button type="button" class="team-pick" role="listitem" data-team-id="<?= (int)$t['id'] ?>" data-team-name="<?= e($t['name']) ?>">
+                                                <span class="team-pick-name"><?= e($t['name']) ?></span>
+                                                <span class="team-pick-arrow">←</span>
+                                            </button>
+                                        <?php endforeach; ?>
+                                    </div>
+                                    <p id="teamSearchEmpty" class="claim-note" style="display: none;">تیمی با این نام پیدا نشد.</p>
                                 </div>
-                                <p id="teamSearchEmpty" class="claim-note" style="display: none;">تیمی با این نام پیدا نشد.</p>
                             <?php endif; ?>
                         </form>
                     </div>
@@ -207,6 +218,14 @@ $body_class = 'is-scan-view';
             <div class="modal-team-highlight">
                 <span id="modalTeamName" class="highlight-team-text"></span>
             </div>
+            <?php if (!empty($pin_required)): ?>
+                <div id="pinGroup" class="modal-pin-group" data-passed-team="<?= (int)$pin_passed_team_id ?>">
+                    <label for="teamPinInput" class="modal-pin-label">رمز تیم:</label>
+                    <input type="text" id="teamPinInput" name="team_pin" form="claimForm" class="form-control glass-input modal-pin-input dir-ltr"
+                           inputmode="numeric" autocomplete="off" maxlength="12" placeholder="••••••" aria-describedby="teamPinHelp">
+                    <small id="teamPinHelp" class="modal-pin-help">رمز را برگزارکننده به هر تیم داده است. فقط اولین بار از هر گوشی پرسیده می‌شود.</small>
+                </div>
+            <?php endif; ?>
             <div class="modal-alert-box">
                 <span class="modal-alert-icon">⚠️</span>
                 <span>توجه: پس از تأیید، این تگ به نام این تیم ثبت شده و قابل تغییر نخواهد بود.</span>

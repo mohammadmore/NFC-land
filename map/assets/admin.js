@@ -71,6 +71,17 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
+    // هشدار در دسترس بودن پوشه data از وب
+    const exposedWarning = document.getElementById('dataExposedWarning');
+    if (exposedWarning) {
+        fetch(exposedWarning.getAttribute('data-probe'), { cache: 'no-store' })
+            .then(function (res) { return res.ok ? res.text() : ''; })
+            .then(function (text) {
+                if (/denied|deny from/i.test(text)) exposedWarning.hidden = false;
+            })
+            .catch(function () { /* بررسی انجام نشد */ });
+    }
+
     // ==========================================
     // ۲. تأیید حذف رویداد با تایپ نام رویداد
     // ==========================================
@@ -247,37 +258,26 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // ==========================================
-    // ۵. تأیید دکمه‌های حذف/آزادسازی داخل فرم‌های گروهی (data-confirm)
+    // ۵. فرم‌های ویرایش: نمایش تغییرات ذخیره‌نشده و هشدار هنگام خروج از صفحه
+    //    (تأیید حذف‌ها با data-confirm در common.js انجام می‌شود)
     // ==========================================
-    document.addEventListener('click', function (ev) {
-        const btn = ev.target.closest('button[data-confirm]');
-        if (!btn) return;
-        let msg = btn.getAttribute('data-confirm');
-        if (btn.form && btn.form.dataset.dirty === '1') {
-            msg += '\n\n⚠️ توجه: تغییرات ذخیره‌نشده جدول از بین می‌رود.';
-        }
-        if (!window.confirm(msg)) {
-            ev.preventDefault();
-            return;
-        }
-        const form = btn.form;
-        if (form) form.dataset.submitting = '1';
-    });
+    const fieldValue = function (f) {
+        if (f.type === 'checkbox' || f.type === 'radio') return f.checked ? '1' : '';
+        if (f.type === 'file') return f.files && f.files.length ? 'file' : '';
+        return f.value;
+    };
 
-    // ==========================================
-    // ۶. فرم‌های ویرایش گروهی: نمایش تغییرات ذخیره‌نشده و هشدار هنگام خروج از صفحه
-    // ==========================================
     document.querySelectorAll('.dirty-track-form').forEach(function (form) {
         const indicator = form.querySelector('.dirty-indicator');
         const saveBtn = form.querySelector('.btn-save-all');
-        const fields = Array.prototype.slice.call(form.querySelectorAll('input[type=text], select'))
-            .filter(function (f) { return !f.readOnly; });
-        const initial = fields.map(function (f) { return f.value; });
+        const fields = Array.prototype.slice.call(form.querySelectorAll('input:not([type=hidden]), select, textarea'))
+            .filter(function (f) { return f.name && !f.readOnly; });
+        const initial = fields.map(fieldValue);
 
         const update = function () {
             let changed = 0;
             fields.forEach(function (f, i) {
-                const isChanged = f.value !== initial[i];
+                const isChanged = fieldValue(f) !== initial[i];
                 f.classList.toggle('is-changed', isChanged);
                 if (isChanged) changed++;
             });
@@ -291,7 +291,43 @@ document.addEventListener('DOMContentLoaded', function () {
         };
         form.addEventListener('input', update);
         form.addEventListener('change', update);
-        form.addEventListener('submit', function () { form.dataset.submitting = '1'; });
+
+        // جدول‌های بزرگ: فقط ردیف‌های تغییرکرده (در یک فیلد JSON) ارسال می‌شوند، چون PHP
+        // فیلدهای بیشتر از max_input_vars را بی‌صدا دور می‌ریزد و بخشی از تغییرات گم می‌شد
+        const bulk = form.getAttribute('data-bulk');
+        const packRows = function () {
+            const pattern = new RegExp('^' + bulk + '\\[(\\d+)\\]\\[(\\w+)\\]$');
+            const rows = {};
+            const changedIds = {};
+            fields.forEach(function (f, i) {
+                const m = f.name.match(pattern);
+                if (!m) return;
+                rows[m[1]] = rows[m[1]] || {};
+                rows[m[1]][m[2]] = f.value;
+                if (fieldValue(f) !== initial[i]) changedIds[m[1]] = true;
+                f.disabled = true;
+            });
+            const out = {};
+            Object.keys(changedIds).forEach(function (id) { out[id] = rows[id]; });
+            let holder = form.querySelector('input[name=rows_json]');
+            if (!holder) {
+                holder = document.createElement('input');
+                holder.type = 'hidden';
+                holder.name = 'rows_json';
+                form.appendChild(holder);
+            }
+            holder.value = JSON.stringify(out);
+        };
+        form.addEventListener('submit', function () {
+            form.dataset.submitting = '1';
+            if (bulk) packRows();
+        });
+        window.addEventListener('pageshow', function (ev) {
+            if (!ev.persisted) return;
+            // بازگشت با دکمه Back مرورگر
+            form.dataset.submitting = '';
+            fields.forEach(function (f) { f.disabled = false; });
+        });
     });
 
     window.addEventListener('beforeunload', function (ev) {
@@ -305,7 +341,7 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     // ==========================================
-    // ۷. رایت مستقیم لینک تگ روی NFC با Web NFC (Chrome اندروید، فقط روی HTTPS)
+    // ۶. رایت مستقیم لینک تگ روی NFC با Web NFC (Chrome اندروید، فقط روی HTTPS)
     // ==========================================
     if ('NDEFReader' in window) {
         document.querySelectorAll('.nfc-write-only').forEach(function (el) { el.style.display = ''; });
@@ -419,7 +455,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // ==========================================
-    // ۸. پالت رنگ برند رویداد: پیش‌نمایش زنده، پالت‌های آماده و استخراج از لوگو
+    // ۷. پالت رنگ برند رویداد: پیش‌نمایش زنده، پالت‌های آماده و استخراج از لوگو
     // ==========================================
     const paletteEditor = document.querySelector('.js-palette-editor');
     if (paletteEditor) {
@@ -445,7 +481,7 @@ document.addEventListener('DOMContentLoaded', function () {
             apply();
             if (status) status.textContent = (label ? label + ' — ' : '') + 'برای اعمال، «ذخیره تنظیمات رویداد» را بزنید.';
             const form = paletteEditor.closest('form');
-            if (form) form.dataset.dirty = '1';
+            if (form) form.dispatchEvent(new Event('change'));
         };
         inputs.forEach(function (inp) {
             inp.addEventListener('input', function () { setColors(inputs.map(function (x) { return x.value; })); });

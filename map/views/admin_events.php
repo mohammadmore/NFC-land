@@ -14,6 +14,20 @@ $extra_scripts = ['/assets/admin.js'];
         <h1 class="page-title">مدیریت رویدادها</h1>
         <p class="page-subtitle">مشاهده، ایجاد و مدیریت رویدادهای مسابقه</p>
     </div>
+    <?php if (!empty($can_download_db)): ?>
+        <form method="POST" action="<?= e(path_url('/admin/backup')) ?>">
+            <?= csrf_field() ?>
+            <button type="submit" class="btn btn-outline-secondary" title="همه رویدادها، تیم‌ها، تگ‌ها و ثبت‌ها در یک فایل">💾 دانلود پشتیبان کامل</button>
+        </form>
+    <?php endif; ?>
+</div>
+
+<!-- اگر وب‌سرور پوشه data را نبندد (مثلاً nginx بدون تنظیم)، مدیر باخبر می‌شود -->
+<div id="dataExposedWarning" class="alert alert-error" role="alert" data-probe="<?= e(path_url('/data/.htaccess')) ?>" hidden>
+    <div class="alert-content">
+        <span class="alert-icon">✕</span>
+        <span>خطر امنیتی: پوشه <code class="dir-ltr">data</code> روی این سرور از وب قابل دانلود است و هر کسی می‌تواند پایگاه‌داده را بگیرد. تنظیم مربوط به nginx را از فایل README (بخش «سرور nginx») اعمال کنید.</span>
+    </div>
 </div>
 
 <div class="dashboard-grid">
@@ -64,7 +78,7 @@ $extra_scripts = ['/assets/admin.js'];
                                             </a>
 
                                             <!-- فرم کپی رویداد -->
-                                            <form method="POST" action="<?= e(path_url('/admin/events/' . $ev['id'] . '/duplicate')) ?>" class="inline-form" onsubmit="return confirm('آیا از ایجاد یک کپی کامل از این رویداد اطمینان دارید؟ تگ‌های رویداد جدید کدهای جدید خواهند داشت.');">
+                                            <form method="POST" action="<?= e(path_url('/admin/events/' . $ev['id'] . '/duplicate')) ?>" class="inline-form" data-confirm="آیا از ایجاد یک کپی کامل از این رویداد اطمینان دارید؟ تگ‌های رویداد جدید کدهای جدید خواهند داشت.">
                                                 <?= csrf_field() ?>
                                                 <button type="submit" class="btn btn-sm btn-outline-secondary">
                                                     کپی
@@ -120,6 +134,21 @@ $extra_scripts = ['/assets/admin.js'];
                         <input type="checkbox" name="is_active" value="1" checked class="custom-checkbox">
                         رویداد فعال باشد
                     </label>
+                </div>
+
+                <div class="form-group">
+                    <label class="custom-control-label">
+                        <input type="checkbox" name="lock_device_team" value="1" checked class="custom-checkbox">
+                        قفل گوشی روی تیم (هر گوشی فقط برای یک تیم ثبت کند)
+                    </label>
+                </div>
+
+                <div class="form-group">
+                    <label class="custom-control-label">
+                        <input type="checkbox" name="require_team_pin" value="1" class="custom-checkbox">
+                        رمز تیم لازم باشد
+                    </label>
+                    <small class="form-text text-muted d-block">برای هر تیم یک رمز ۶ رقمی ساخته می‌شود و هر گوشی فقط اولین بار آن را وارد می‌کند. مطمئن‌ترین راه جلوگیری از ثبت به نام تیم‌های دیگر است.</small>
                 </div>
 
                 <div class="form-actions mt-4">

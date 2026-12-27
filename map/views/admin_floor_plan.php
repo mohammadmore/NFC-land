@@ -51,7 +51,7 @@ foreach ($spots as $s) {
                 <button type="submit" class="btn btn-primary"><?= $hasImage ? 'جایگزینی تصویر پلان' : 'بارگذاری تصویر پلان' ?></button>
             </form>
             <?php if ($hasImage): ?>
-                <form method="POST" action="<?= e(path_url($pBase . '/delete')) ?>" class="mt-2" onsubmit="return confirm('تصویر پلان حذف شود؟ (پین‌ها باقی می‌مانند)');">
+                <form method="POST" action="<?= e(path_url($pBase . '/delete')) ?>" class="mt-2" data-confirm="تصویر پلان حذف شود؟ (پین‌ها باقی می‌مانند)">
                     <?= csrf_field() ?>
                     <button type="submit" class="btn btn-sm btn-danger">حذف تصویر پلان</button>
                 </form>

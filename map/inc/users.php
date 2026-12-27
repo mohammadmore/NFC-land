@@ -68,8 +68,7 @@ function handle_user_routes($pdo, $adminPath, $me) {
 
         if (!preg_match('/^[a-z0-9_.-]{3,50}$/', $username)) {
             flash_set('error', 'نام کاربری باید ۳ تا ۵۰ کاراکتر و فقط شامل حروف انگلیسی کوچک، عدد، نقطه، خط تیره یا زیرخط باشد.', 'error');
-            header('Location: ' . $back);
-            exit;
+            redirect_to($back);
         }
         $temp = generate_temp_password();
         try {
@@ -82,13 +81,14 @@ function handle_user_routes($pdo, $adminPath, $me) {
                 'c' => gmdate('Y-m-d H:i:s'),
             ]);
         } catch (PDOException $e) {
+            if (db_val($pdo, 'SELECT id FROM admins WHERE username = :u', ['u' => $username]) === null) {
+                throw $e;
+            }
             flash_set('error', 'این نام کاربری قبلاً ثبت شده است.', 'error');
-            header('Location: ' . $back);
-            exit;
+            redirect_to($back);
         }
         flash_set('success', 'کاربر «' . $username . '» (' . $roles[$role] . ') ساخته شد. رمز موقت: ' . $temp . ' — این رمز فقط همین یک بار نمایش داده می‌شود و کاربر باید در اولین ورود آن را تغییر دهد.', 'success');
-        header('Location: ' . $back);
-        exit;
+        redirect_to($back);
     }
 
     if (!preg_match('#^users/(\d+)/(update|toggle|reset-password|delete)$#', $adminPath, $m)) {
@@ -103,8 +103,7 @@ function handle_user_routes($pdo, $adminPath, $me) {
     $stmt->closeCursor();
     if (!$target) {
         flash_set('error', 'کاربر پیدا نشد.', 'error');
-        header('Location: ' . $back);
-        exit;
+        redirect_to($back);
     }
     $isSelf = ((int)$me['id'] === $userId);
     $isLastAdmin = ($target['role'] === 'admin' && (int)$target['is_active'] === 1 && count_active_admins($pdo, $userId) === 0);
@@ -114,8 +113,7 @@ function handle_user_routes($pdo, $adminPath, $me) {
         $role = isset($_POST['role']) && isset($roles[$_POST['role']]) ? $_POST['role'] : $target['role'];
         if ($role !== 'admin' && ($isSelf || $isLastAdmin)) {
             flash_set('error', $isSelf ? 'نمی‌توانید نقش مدیر را از حساب خودتان بگیرید.' : 'حداقل یک مدیر فعال باید باقی بماند.', 'error');
-            header('Location: ' . $back);
-            exit;
+            redirect_to($back);
         }
         $pdo->prepare('UPDATE admins SET display_name = :d, role = :r WHERE id = :id')->execute([
             'd' => $displayName !== '' ? $displayName : null,
@@ -127,28 +125,29 @@ function handle_user_routes($pdo, $adminPath, $me) {
         $newActive = (int)$target['is_active'] === 1 ? 0 : 1;
         if ($newActive === 0 && ($isSelf || $isLastAdmin)) {
             flash_set('error', $isSelf ? 'نمی‌توانید حساب خودتان را غیرفعال کنید.' : 'حداقل یک مدیر فعال باید باقی بماند.', 'error');
-            header('Location: ' . $back);
-            exit;
+            redirect_to($back);
         }
         $pdo->prepare('UPDATE admins SET is_active = :a WHERE id = :id')->execute(['a' => $newActive, 'id' => $userId]);
         flash_set('success', 'حساب «' . $target['username'] . '» ' . ($newActive ? 'فعال' : 'غیرفعال') . ' شد.' . ($newActive ? '' : ' اگر این کاربر وارد سامانه باشد، در درخواست بعدی خارج می‌شود.'), 'success');
     } elseif ($action === 'reset-password') {
+        if ($isSelf) {
+            flash_set('info', 'برای رمز خودتان از «تغییر رمز» در منوی بالا استفاده کنید.', 'info');
+            redirect_to($back);
+        }
         $temp = generate_temp_password();
         $pdo->prepare('UPDATE admins SET password_hash = :p, must_change_password = 1 WHERE id = :id')->execute([
             'p' => password_hash($temp, PASSWORD_DEFAULT),
             'id' => $userId,
         ]);
-        flash_set('success', 'رمز موقت جدید «' . $target['username'] . '»: ' . $temp . ' — این رمز فقط همین یک بار نمایش داده می‌شود.', 'success');
+        flash_set('success', 'رمز موقت جدید «' . $target['username'] . '»: ' . $temp . ' — این رمز فقط همین یک بار نمایش داده می‌شود. اگر این کاربر وارد سامانه بود، از همه دستگاه‌ها خارج شد.', 'success');
     } elseif ($action === 'delete') {
         if ($isSelf || $isLastAdmin) {
             flash_set('error', $isSelf ? 'نمی‌توانید حساب خودتان را حذف کنید.' : 'حداقل یک مدیر فعال باید باقی بماند.', 'error');
-            header('Location: ' . $back);
-            exit;
+            redirect_to($back);
         }
         $pdo->prepare('DELETE FROM admins WHERE id = :id')->execute(['id' => $userId]);
         flash_set('success', 'کاربر «' . $target['username'] . '» حذف شد.', 'success');
     }
 
-    header('Location: ' . $back);
-    exit;
+    redirect_to($back);
 }

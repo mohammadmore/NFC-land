@@ -100,18 +100,24 @@ function current_user($pdo) {
         $cached = null;
         return null;
     }
-    $stmt = $pdo->prepare('SELECT id, username, display_name, role, is_active FROM admins WHERE id = :id LIMIT 1');
-    $stmt->execute(['id' => (int)$_SESSION['admin_id']]);
-    $user = $stmt->fetch();
-    $stmt->closeCursor();
+    $user = db_one($pdo, 'SELECT id, username, display_name, role, is_active, must_change_password, password_hash FROM admins WHERE id = :id LIMIT 1', ['id' => (int)$_SESSION['admin_id']]);
 
+    // با تغییر یا بازنشانی رمز، نشست‌های باز روی بقیه دستگاه‌ها هم از کار می‌افتند
+    $sessionSig = isset($_SESSION['admin_pwd_sig']) ? (string)$_SESSION['admin_pwd_sig'] : '';
+    $reason = '';
     if (!$user || (int)$user['is_active'] !== 1) {
+        $reason = 'حساب کاربری شما غیرفعال شده است.';
+    } elseif (!hash_equals(password_signature($user['password_hash']), $sessionSig)) {
+        $reason = 'رمز این حساب تغییر کرده یا نشست شما پایان یافته است. لطفاً دوباره وارد شوید.';
+    }
+    if ($reason !== '') {
         admin_logout();
         init_session();
-        flash_set('auth_error', 'حساب کاربری شما غیرفعال شده است.', 'error');
-        header('Location: ' . path_url('/admin/login'));
-        exit;
+        flash_set('auth_error', $reason, 'error');
+        redirect_to(path_url('/admin/login'));
     }
+    $_SESSION['admin_must_change_password'] = ((int)$user['must_change_password'] === 1);
+    unset($user['password_hash']);
     if (!array_key_exists($user['role'], staff_roles())) {
         $user['role'] = 'placer';
     }
@@ -119,6 +125,13 @@ function current_user($pdo) {
     $_SESSION['admin_username'] = $user['display_name'] ?: $user['username'];
     $cached = $user;
     return $user;
+}
+
+/**
+ * اثر انگشت رمز فعلی برای نگهداری در نشست (خود هش در نشست ذخیره نمی‌شود)
+ */
+function password_signature($passwordHash) {
+    return hash('sha256', 'session|' . $passwordHash);
 }
 
 /**
@@ -140,14 +153,15 @@ function staff_home_url() {
  */
 function require_staff($pdo, $allowPendingPasswordChange = false) {
     if (!is_admin_logged_in()) {
-        header('Location: ' . path_url('/admin/login'));
-        exit;
+        if (is_fetch_request()) {
+            json_response(['error' => 'از حساب خود خارج شده‌اید. در یک برگه دیگر وارد شوید، سپس همین‌جا دوباره دکمه ثبت را بزنید تا عکس‌ها از دست نروند.'], 401);
+        }
+        redirect_to(path_url('/admin/login'));
     }
     $user = current_user($pdo);
     if (!$allowPendingPasswordChange && admin_must_change_password()) {
         flash_set('warning', 'برای امنیت سامانه، ابتدا رمز عبور خود را تغییر دهید.', 'warning');
-        header('Location: ' . path_url('/admin/password'));
-        exit;
+        redirect_to(path_url('/admin/password'));
     }
     return $user;
 }
@@ -157,20 +171,16 @@ function require_staff($pdo, $allowPendingPasswordChange = false) {
  */
 function require_admin($allowPendingPasswordChange = false) {
     if (!is_admin_logged_in()) {
-        $loginUrl = path_url('/admin/login');
-        header('Location: ' . $loginUrl);
-        exit;
+        redirect_to(path_url('/admin/login'));
     }
     if (!$allowPendingPasswordChange && admin_must_change_password()) {
-        flash_set('warning', 'برای امنیت سامانه، ابتدا رمز عبور پیش‌فرض را تغییر دهید.', 'warning');
-        header('Location: ' . path_url('/admin/password'));
-        exit;
+        flash_set('warning', 'برای امنیت سامانه، ابتدا رمز عبور خود را تغییر دهید.', 'warning');
+        redirect_to(path_url('/admin/password'));
     }
     // نصاب‌ها به بخش‌های مدیریتی (امتیازها، تنظیمات، کاربران) دسترسی ندارند
     if (!is_admin_role()) {
         flash_set('warning', 'این بخش فقط برای مدیران در دسترس است.', 'warning');
-        header('Location: ' . path_url('/admin/field'));
-        exit;
+        redirect_to(path_url('/admin/field'));
     }
 }
 
@@ -179,6 +189,26 @@ function require_admin($allowPendingPasswordChange = false) {
  */
 function admin_must_change_password() {
     return !empty($_SESSION['admin_must_change_password']);
+}
+
+/* ==========================================================================
+   دستگاه آشنا: مرورگری که قبلاً با همین حساب وارد شده است.
+   محدودیت ورود این دستگاه‌ها جدا حساب می‌شود تا کسی روی همان وای‌فای نتواند با
+   رمزهای اشتباه عمدی، ورود مدیر را در حین مسابقه قفل کند.
+   ========================================================================== */
+
+function known_device_signature($pdo, $userId, $nonce) {
+    return hash_hmac('sha256', 'known-device|' . (int)$userId . '|' . $nonce, app_secret($pdo));
+}
+
+/**
+ * شناسه دستگاه آشنا برای این کاربر یا null
+ */
+function known_device_nonce($pdo, $userId) {
+    if (!$userId || empty($_COOKIE['nfc_known']) || !preg_match('/^([0-9a-f]{32})\.([0-9a-f]{64})$/', $_COOKIE['nfc_known'], $m)) {
+        return null;
+    }
+    return hash_equals(known_device_signature($pdo, $userId, $m[1]), $m[2]) ? $m[1] : null;
 }
 
 /**
@@ -191,58 +221,112 @@ function admin_must_change_password() {
  */
 function admin_login($pdo, $username, $password) {
     $ip = get_client_ip();
-    $cleanUsername = strtolower(trim($username));
-    $rateKey = $ip . '|' . $cleanUsername;
+    $username = strtolower(trim($username));
+    $admin = db_one($pdo, 'SELECT id, username, display_name, role, is_active, password_hash, must_change_password FROM admins WHERE username = :username LIMIT 1', ['username' => $username]);
 
-    // حداکثر ۵ تلاش در ۱۵ دقیقه (۹۰۰ ثانیه)
-    if (!check_rate_limit($pdo, 'admin_login', $rateKey, 5, 900)) {
-        return [
-            'success' => false,
-            'message' => 'تعداد دفعات تلاش ناموفق بیش از حد مجاز است. لطفاً ۱۵ دقیقه دیگر تلاش کنید.',
+    // سقف‌ها در ۱۵ دقیقه: [نوع، کلید، حداکثر تلاش ناموفق]
+    $nonce = $admin ? known_device_nonce($pdo, (int)$admin['id']) : null;
+    $limits = $nonce !== null
+        ? [['login_device', $nonce, 10]]
+        : [
+            ['admin_login', $ip . '|' . $username, 5],
+            ['login_ip', $ip, 25],          // امتحان نام‌های کاربری مختلف از یک شبکه
+            ['login_user', $username, 100], // حمله به یک حساب از شبکه‌های مختلف
         ];
+    foreach ($limits as $l) {
+        if (!check_rate_limit($pdo, $l[0], $l[1], $l[2], 900)) {
+            return [
+                'success' => false,
+                'message' => 'تعداد دفعات تلاش ناموفق بیش از حد مجاز است. لطفاً ۱۵ دقیقه دیگر تلاش کنید.',
+            ];
+        }
     }
 
-    $stmt = $pdo->prepare('SELECT id, username, display_name, role, is_active, password_hash, must_change_password FROM admins WHERE username = :username LIMIT 1');
-    $stmt->execute(['username' => trim($username)]);
-    $admin = $stmt->fetch();
-    $stmt->closeCursor();
+    // برای نام کاربری ناموجود هم به همان اندازه زمان صرف می‌شود تا وجود حساب لو نرود
+    if ($admin) {
+        $ok = password_verify($password, $admin['password_hash']);
+    } else {
+        password_verify($password, (string)db_val($pdo, 'SELECT password_hash FROM admins ORDER BY id LIMIT 1'));
+        $ok = false;
+    }
 
-    if ($admin && password_verify($password, $admin['password_hash']) && (int)$admin['is_active'] !== 1) {
+    if (!$ok) {
+        foreach ($limits as $l) {
+            record_rate_limit($pdo, $l[0], $l[1]);
+        }
+        return [
+            'success' => false,
+            'message' => 'نام کاربری یا رمز عبور اشتباه است.',
+        ];
+    }
+    if ((int)$admin['is_active'] !== 1) {
         return [
             'success' => false,
             'message' => 'حساب کاربری شما غیرفعال است. با مدیر رویداد تماس بگیرید.',
         ];
     }
 
-    if ($admin && password_verify($password, $admin['password_hash'])) {
-        // احراز هویت موفق: بازسازی شناسه نشست
-        session_regenerate_id(true);
-        $_SESSION['admin_logged_in'] = true;
-        $_SESSION['admin_id'] = (int)$admin['id'];
-        $_SESSION['admin_username'] = $admin['display_name'] ?: $admin['username'];
-        $_SESSION['admin_role'] = array_key_exists($admin['role'], staff_roles()) ? $admin['role'] : 'placer';
-        $_SESSION['admin_last_activity'] = time();
-        // اجبار به تغییر رمز پیش‌فرض یا رمزی که مدیر سامانه تعیین کرده باشد
-        $_SESSION['admin_must_change_password'] = ((int)$admin['must_change_password'] === 1 || $password === 'admin1234');
-
-        if (password_needs_rehash($admin['password_hash'], PASSWORD_DEFAULT)) {
-            $re = $pdo->prepare('UPDATE admins SET password_hash = :h WHERE id = :id');
-            $re->execute(['h' => password_hash($password, PASSWORD_DEFAULT), 'id' => (int)$admin['id']]);
-        }
-
-        return [
-            'success' => true,
-            'message' => 'ورود با موفقیت انجام شد.',
-        ];
+    if (password_needs_rehash($admin['password_hash'], PASSWORD_DEFAULT)) {
+        $admin['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+        db_run($pdo, 'UPDATE admins SET password_hash = :h WHERE id = :id', ['h' => $admin['password_hash'], 'id' => (int)$admin['id']]);
+    }
+    // رمز پیش‌فرض نسخه‌های قدیمی عمومی شده است؛ تغییر آن اجباری است
+    if ($password === 'admin1234' && (int)$admin['must_change_password'] !== 1) {
+        db_run($pdo, 'UPDATE admins SET must_change_password = 1 WHERE id = :id', ['id' => (int)$admin['id']]);
+        $admin['must_change_password'] = 1;
     }
 
-    // ثبت تلاش ناموفق
-    record_rate_limit($pdo, 'admin_login', $rateKey);
+    // احراز هویت موفق: بازسازی شناسه نشست
+    session_regenerate_id(true);
+    $_SESSION['admin_logged_in'] = true;
+    $_SESSION['admin_id'] = (int)$admin['id'];
+    $_SESSION['admin_username'] = $admin['display_name'] ?: $admin['username'];
+    $_SESSION['admin_role'] = array_key_exists($admin['role'], staff_roles()) ? $admin['role'] : 'placer';
+    $_SESSION['admin_last_activity'] = time();
+    $_SESSION['admin_pwd_sig'] = password_signature($admin['password_hash']);
+    $_SESSION['admin_must_change_password'] = ((int)$admin['must_change_password'] === 1);
+
+    if ($nonce === null) {
+        $nonce = bin2hex(random_bytes(16));
+        set_app_cookie('nfc_known', $nonce . '.' . known_device_signature($pdo, (int)$admin['id'], $nonce), time() + 180 * 86400);
+    }
+    remember_https($pdo);
 
     return [
-        'success' => false,
-        'message' => 'نام کاربری یا رمز عبور اشتباه است.',
+        'success' => true,
+        'message' => 'ورود با موفقیت انجام شد.',
     ];
+}
+
+/* ==========================================================================
+   انتقال خودکار به HTTPS
+   حالت auto (پیش‌فرض): پس از اینکه مدیر یک بار با HTTPS وارد شد (یعنی گواهی کار می‌کند)،
+   بازدیدهای HTTP همان دامنه به HTTPS منتقل می‌شوند. با FORCE_HTTPS در config.php می‌توان
+   آن را همیشه روشن (true) یا خاموش (false) کرد.
+   ========================================================================== */
+
+function request_host() {
+    return isset($_SERVER['HTTP_HOST']) ? strtolower(preg_replace('/[^A-Za-z0-9.\-:\[\]]/', '', $_SERVER['HTTP_HOST'])) : '';
+}
+
+function remember_https($pdo) {
+    $host = request_host();
+    if (is_ssl() && $host !== '' && app_meta_get($pdo, 'https_host') !== $host) {
+        app_meta_set($pdo, 'https_host', $host);
+    }
+}
+
+function enforce_https($pdo) {
+    $mode = defined('FORCE_HTTPS') ? FORCE_HTTPS : 'auto';
+    if ($mode === false || is_ssl() || !in_array($_SERVER['REQUEST_METHOD'], ['GET', 'HEAD'], true)) {
+        return;
+    }
+    $host = request_host();
+    if ($host === '' || ($mode !== true && app_meta_get($pdo, 'https_host') !== $host)) {
+        return;
+    }
+    header('Location: https://' . $host . $_SERVER['REQUEST_URI'], true, 302);
+    exit;
 }
 
 /**
@@ -272,19 +356,23 @@ function admin_change_password($pdo, $adminId, $currentPassword, $newPassword) {
         ];
     }
 
-    $stmt = $pdo->prepare('SELECT id, password_hash FROM admins WHERE id = :id LIMIT 1');
-    $stmt->execute(['id' => (int)$adminId]);
-    $admin = $stmt->fetch();
-    $stmt->closeCursor();
+    // جلوی حدس زدن رمز فعلی از روی یک نشست باز
+    if (!check_rate_limit($pdo, 'pwd_change', (int)$adminId, 10, 900)) {
+        return [
+            'success' => false,
+            'message' => 'تعداد تلاش‌های ناموفق بیش از حد مجاز است. لطفاً ۱۵ دقیقه دیگر تلاش کنید.',
+        ];
+    }
+    $admin = db_one($pdo, 'SELECT id, username, password_hash FROM admins WHERE id = :id LIMIT 1', ['id' => (int)$adminId]);
 
     if (!$admin || !password_verify($currentPassword, $admin['password_hash'])) {
+        record_rate_limit($pdo, 'pwd_change', (int)$adminId);
         return [
             'success' => false,
             'message' => 'رمز عبور فعلی نادرست است.',
         ];
     }
 
-    $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
     if (hash_equals((string)$currentPassword, (string)$newPassword) || $newPassword === 'admin1234') {
         return [
             'success' => false,
@@ -292,13 +380,17 @@ function admin_change_password($pdo, $adminId, $currentPassword, $newPassword) {
         ];
     }
 
-    $upStmt = $pdo->prepare('UPDATE admins SET password_hash = :hash, must_change_password = 0 WHERE id = :id');
-    $upStmt->execute(['hash' => $newHash, 'id' => (int)$adminId]);
+    $newHash = password_hash($newPassword, PASSWORD_DEFAULT);
+    db_run($pdo, 'UPDATE admins SET password_hash = :hash, must_change_password = 0 WHERE id = :id', ['hash' => $newHash, 'id' => (int)$adminId]);
     $_SESSION['admin_must_change_password'] = false;
+    $_SESSION['admin_pwd_sig'] = password_signature($newHash);
     session_regenerate_id(true);
+    if ($admin['username'] === 'admin' && is_file(initial_password_file())) {
+        @unlink(initial_password_file());
+    }
 
     return [
         'success' => true,
-        'message' => 'رمز عبور با موفقیت به‌روزرسانی شد.',
+        'message' => 'رمز عبور با موفقیت به‌روزرسانی شد. اگر روی دستگاه‌های دیگری وارد شده بودید، باید دوباره با رمز جدید وارد شوید.',
     ];
 }

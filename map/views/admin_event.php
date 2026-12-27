@@ -43,9 +43,29 @@ $positionsCount = (int)$event['positions_count'];
     <a href="?tab=teams" class="tab-item <?= $currentTab === 'teams' ? 'active' : '' ?>">👥 تیم‌ها (<?= fa_num(count($teams)) ?>)</a>
     <a href="?tab=colors" class="tab-item <?= $currentTab === 'colors' ? 'active' : '' ?>">🎨 رنگ‌ها و امتیازات</a>
     <a href="?tab=settings" class="tab-item <?= $currentTab === 'settings' ? 'active' : '' ?>">⚙️ تنظیمات</a>
-    <a href="?tab=export" class="tab-item <?= $currentTab === 'export' ? 'active' : '' ?>">📥 خروجی اکسل (CSV)</a>
+    <a href="?tab=export" class="tab-item <?= $currentTab === 'export' ? 'active' : '' ?>">📥 خروجی و پشتیبان</a>
     <a href="<?= e(path_url('/admin/field/event/' . (int)$event['id'])) ?>" class="tab-item">🗺️ نقشه و کار میدانی</a>
 </nav>
+
+<?php
+$placedOnly = !empty($event['venue_id']) && (int)$event['only_placed_tags'] === 1;
+$notPlaced = 0;
+foreach ($tags as $tg) {
+    $notPlaced += ($tg['status'] === 'new') ? 1 : 0;
+}
+$pinOn = (int)$event['require_team_pin'] === 1;
+$logoMb = fa_mb(upload_limit(LOGO_MAX_MB));
+?>
+<?php if ($placedOnly && $notPlaced > 0 && (int)$event['is_active'] === 1): ?>
+    <div class="alert alert-warning" role="status">
+        <div class="alert-content">
+            <span class="alert-icon">⚠</span>
+            <span><?= fa_num($notPlaced) ?> تگ هنوز «نصب‌شده» ثبت نشده‌اند و فعلاً امتیاز نمی‌دهند.
+                <a href="<?= e(path_url('/admin/field/event/' . (int)$event['id'])) ?>">ثبت نصب</a> یا
+                <a href="?tab=settings">خاموش کردن این شرط در تنظیمات</a></span>
+        </div>
+    </div>
+<?php endif; ?>
 
 <div class="tab-content">
     <?php if ($currentTab === 'leaderboard'): ?>
@@ -74,7 +94,7 @@ $positionsCount = (int)$event['positions_count'];
                         <button type="button" id="btnManualRefresh" class="btn btn-sm btn-primary">
                             🔄 به‌روزرسانی
                         </button>
-                        <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/reset-claims')) ?>" class="inline-form" onsubmit="return confirm('⚠️ آیا از پاکسازی و حذف تمام ثبت‌های این مسابقه اطمینان دارید؟ تمام امتیازات صفر و قفل گوشی‌ها آزاد خواهند شد (مناسب برای بعد از تست‌های اولیه).');">
+                        <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/reset-claims')) ?>" class="inline-form" data-confirm="⚠️ همه ثبت‌های این مسابقه پاک، امتیازها صفر و قفل گوشی‌ها آزاد شود؟ یک نسخه پشتیبان ساخته می‌شود و از تب «خروجی و پشتیبان» می‌توانید آن را برگردانید.">
                             <?= csrf_field() ?>
                             <button type="submit" class="btn btn-sm btn-danger" title="صفر کردن تمام امتیازات">
                                 🗑️ پاکسازی ثبت‌ها
@@ -103,7 +123,7 @@ $positionsCount = (int)$event['positions_count'];
                                     <?php $rank = 1; foreach ($leaderboard as $row): ?>
                                         <tr class="leaderboard-row" data-team-id="<?= (int)$row['team_id'] ?>" data-team-name="<?= e($row['team_name']) ?>">
                                             <td class="font-bold text-center">
-                                                <?php if ($rank === 1): ?>🥇 <?= fa_num($rank) ?><?php elseif ($rank === 2): ?>🥈 <?= fa_num($rank) ?><?php elseif ($rank === 3): ?>🥉 <?= fa_num($rank) ?><?php else: ?><?= fa_num($rank) ?><?php endif; ?>
+                                                <?= leaderboard_medal($rank, $row['total_points']) ?> <?= fa_num($rank) ?>
                                             </td>
                                             <td class="font-bold"><?= e($row['team_name']) ?></td>
                                             <td><span class="points-badge"><?= fa_num($row['total_points']) ?></span></td>
@@ -155,7 +175,7 @@ $positionsCount = (int)$event['positions_count'];
                                                         <span class="claim-team font-bold"><?= e($cl['team_name']) ?></span>
                                                         <span class="claim-pts">(<?= fa_num($cl['points']) ?> امتیاز)</span>
                                                         <span class="claim-time"><?= format_jalali($cl['created_at'], true, true) ?></span>
-                                                        <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/claims/' . $cl['claim_id'] . '/delete')) ?>" class="inline-form" onsubmit="return confirm('آیا از حذف این ثبت اطمینان دارید؟ رتبه‌های بعدی بازشماری خواهند شد.');">
+                                                        <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/claims/' . $cl['claim_id'] . '/delete')) ?>" class="inline-form" data-confirm="آیا از حذف این ثبت اطمینان دارید؟ رتبه‌های بعدی بازشماری خواهند شد.">
                                                             <?= csrf_field() ?>
                                                             <button type="submit" class="btn-delete-chip" title="حذف ثبت">×</button>
                                                         </form>
@@ -245,7 +265,7 @@ $positionsCount = (int)$event['positions_count'];
                 </div>
                 <div id="nfcWriteStatus" class="nfc-write-status" style="display: none;" role="status" aria-live="polite"></div>
                 <div class="card-body p-0">
-                    <form id="tagsBulkForm" class="dirty-track-form" method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/tags/update-bulk')) ?>">
+                    <form id="tagsBulkForm" class="dirty-track-form" data-bulk="tags" method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/tags/update-bulk')) ?>">
                         <?= csrf_field() ?>
                         <!-- دکمه پیش‌فرض فرم: Enter در کادرها «ذخیره» را اجرا می‌کند، نه حذف ردیف اول -->
                         <button type="submit" class="default-submit-hidden" tabindex="-1" aria-hidden="true">ذخیره</button>
@@ -295,7 +315,7 @@ $positionsCount = (int)$event['positions_count'];
                                                 <td>
                                                     <button type="submit" class="btn btn-sm btn-danger" formnovalidate
                                                             formaction="<?= e(path_url('/admin/events/' . $event['id'] . '/tags/' . $tid . '/delete')) ?>"
-                                                            data-confirm="آیا از حذف تگ «<?= e($tg['name']) ?>» اطمینان دارید؟ لینک این تگ فوراً باطل می‌شود.">حذف</button>
+                                                            data-confirm="<?= (int)$tg['claims_count'] > 0 ? 'هشدار: ' . fa_num($tg['claims_count']) . ' تیم این تگ را ثبت کرده‌اند. با حذف تگ «' . e($tg['name']) . '» امتیاز آن از همه این تیم‌ها کم می‌شود و قابل بازگردانی نیست. ادامه می‌دهید؟' : 'آیا از حذف تگ «' . e($tg['name']) . '» اطمینان دارید؟ لینک این تگ فوراً باطل می‌شود.' ?>">حذف</button>
                                                 </td>
                                             </tr>
                                         <?php endforeach; ?>
@@ -303,6 +323,7 @@ $positionsCount = (int)$event['positions_count'];
                                 </tbody>
                             </table>
                         </div>
+                        <input type="hidden" name="form_end" value="1">
                         <?php if (!empty($tags)): ?>
                             <div class="card-footer d-flex-between p-3 sticky-save-bar">
                                 <span class="dirty-indicator text-muted">تغییری ذخیره‌نشده وجود ندارد.</span>
@@ -355,15 +376,18 @@ $positionsCount = (int)$event['positions_count'];
                 <div class="card-header d-flex-between">
                     <div>
                         <h3 class="card-title">لیست تیم‌های این رویداد (<?= fa_num(count($teams)) ?> تیم)</h3>
-                        <small class="text-muted">قفل گوشی روی تیم: <?= (!empty($event['lock_device_team']) && (int)$event['lock_device_team'] === 1) ? 'فعال' : 'غیرفعال (قابل فعال‌سازی از تب تنظیمات)' ?></small>
+                        <small class="text-muted">قفل گوشی روی تیم: <?= (!empty($event['lock_device_team']) && (int)$event['lock_device_team'] === 1) ? 'فعال' : 'غیرفعال (قابل فعال‌سازی از تب تنظیمات)' ?> · رمز تیم: <?= $pinOn ? 'فعال' : 'غیرفعال' ?></small>
                     </div>
-                    <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/devices/reset')) ?>" class="inline-form" onsubmit="return confirm('قفل تمام گوشی‌های این رویداد آزاد شود؟');">
+                    <?php if ($pinOn && !empty($teams)): ?>
+                        <a href="<?= e(path_url('/admin/events/' . $event['id'] . '/export/teams')) ?>" class="btn btn-sm btn-secondary">🔑 دانلود رمز تیم‌ها (CSV)</a>
+                    <?php endif; ?>
+                    <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/devices/reset')) ?>" class="inline-form" data-confirm="قفل تمام گوشی‌های این رویداد آزاد شود؟">
                         <?= csrf_field() ?>
                         <button type="submit" class="btn btn-sm btn-secondary">🔓 آزادسازی همه گوشی‌ها</button>
                     </form>
                 </div>
                 <div class="card-body p-0">
-                    <form id="teamsBulkForm" class="dirty-track-form" method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/teams/update-bulk')) ?>">
+                    <form id="teamsBulkForm" class="dirty-track-form" data-bulk="teams" method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/teams/update-bulk')) ?>">
                         <?= csrf_field() ?>
                         <!-- دکمه پیش‌فرض فرم: Enter در کادرها «ذخیره» را اجرا می‌کند، نه حذف ردیف اول -->
                         <button type="submit" class="default-submit-hidden" tabindex="-1" aria-hidden="true">ذخیره</button>
@@ -373,6 +397,7 @@ $positionsCount = (int)$event['positions_count'];
                                     <tr>
                                         <th>شناسه</th>
                                         <th>نام تیم</th>
+                                        <?php if ($pinOn): ?><th>رمز تیم</th><?php endif; ?>
                                         <th>تعداد ثبت‌ها</th>
                                         <th>گوشی‌های قفل‌شده</th>
                                         <th>عملیات</th>
@@ -380,7 +405,7 @@ $positionsCount = (int)$event['positions_count'];
                                 </thead>
                                 <tbody>
                                     <?php if (empty($teams)): ?>
-                                        <tr><td colspan="5" class="text-center text-muted p-4">هنوز تیمی تعریف نشده است.</td></tr>
+                                        <tr><td colspan="6" class="text-center text-muted p-4">هنوز تیمی تعریف نشده است.</td></tr>
                                     <?php else: ?>
                                         <?php foreach ($teams as $tm): $tmId = (int)$tm['id']; ?>
                                             <tr>
@@ -388,6 +413,14 @@ $positionsCount = (int)$event['positions_count'];
                                                 <td>
                                                     <input type="text" name="teams[<?= $tmId ?>][name]" value="<?= e($tm['name']) ?>" class="form-control form-control-sm" required maxlength="100">
                                                 </td>
+                                                <?php if ($pinOn): ?>
+                                                    <td>
+                                                        <code class="team-pin dir-ltr"><?= e($tm['pin']) ?></code>
+                                                        <button type="submit" class="btn btn-sm btn-outline-primary" formnovalidate
+                                                                formaction="<?= e(path_url('/admin/events/' . $event['id'] . '/teams/' . $tmId . '/new-pin')) ?>"
+                                                                data-confirm="برای تیم «<?= e($tm['name']) ?>» رمز جدید ساخته شود؟ رمز قبلی دیگر کار نمی‌کند و گوشی‌های این تیم باید رمز جدید را وارد کنند.">رمز جدید</button>
+                                                    </td>
+                                                <?php endif; ?>
                                                 <td><?= fa_num($tm['claims_count']) ?> ثبت</td>
                                                 <td>
                                                     <?= fa_num($tm['devices_count']) ?> گوشی
@@ -408,6 +441,7 @@ $positionsCount = (int)$event['positions_count'];
                                 </tbody>
                             </table>
                         </div>
+                        <input type="hidden" name="form_end" value="1">
                         <?php if (!empty($teams)): ?>
                             <div class="card-footer d-flex-between p-3 sticky-save-bar">
                                 <span class="dirty-indicator text-muted">تغییری ذخیره‌نشده وجود ندارد.</span>
@@ -457,10 +491,19 @@ $positionsCount = (int)$event['positions_count'];
                     </div>
                 </div>
                 <div class="card-body p-0">
+                    <?php
+                    $colorClaims = [];
+                    $colorTags = [];
+                    foreach ($tags as $tg) {
+                        $k = (int)$tg['color_id'];
+                        $colorTags[$k] = (isset($colorTags[$k]) ? $colorTags[$k] : 0) + 1;
+                        $colorClaims[$k] = (isset($colorClaims[$k]) ? $colorClaims[$k] : 0) + (int)$tg['claims_count'];
+                    }
+                    ?>
                     <?php if (empty($colors)): ?>
                         <p class="text-center text-muted p-4">هیچ رنگی تعریف نشده است. ابتدا یک رنگ اضافه کنید.</p>
                     <?php else: ?>
-                        <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/colors/update-points')) ?>">
+                        <form class="dirty-track-form" method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/colors/update-points')) ?>">
                             <?= csrf_field() ?>
                             <div class="table-responsive">
                                 <table class="table points-matrix-table">
@@ -478,6 +521,8 @@ $positionsCount = (int)$event['positions_count'];
                                     <tbody>
                                         <?php foreach ($colors as $col): 
                                             $cid = (int)$col['id'];
+                                            $cTags = isset($colorTags[$cid]) ? $colorTags[$cid] : 0;
+                                            $cClaims = isset($colorClaims[$cid]) ? $colorClaims[$cid] : 0;
                                         ?>
                                             <tr>
                                                 <td>
@@ -504,7 +549,9 @@ $positionsCount = (int)$event['positions_count'];
                                                        formaction="<?= e(path_url('/admin/events/' . $event['id'] . '/colors/' . $cid . '/delete')) ?>"
                                                        formnovalidate
                                                        class="btn btn-sm btn-danger"
-                                                       onclick="return confirm('با حذف این رنگ، تگ‌های مرتبط بدون رنگ می‌شوند و تغییرات ذخیره‌نشده جدول از بین می‌رود. ادامه می‌دهید؟');">
+                                                       data-confirm="<?= $cClaims > 0
+                                                           ? 'هشدار: ' . fa_num($cClaims) . ' ثبت روی ' . fa_num($cTags) . ' تگ با رنگ «' . e($col['name']) . '» انجام شده است. با حذف این رنگ، امتیاز همه این ثبت‌ها صفر می‌شود. ادامه می‌دهید؟'
+                                                           : 'رنگ «' . e($col['name']) . '» حذف شود؟' . ($cTags > 0 ? ' ' . fa_num($cTags) . ' تگ بدون رنگ می‌شوند و امتیازی نخواهند داشت.' : '') ?>">
                                                         حذف
                                                     </button>
                                                 </td>
@@ -513,8 +560,10 @@ $positionsCount = (int)$event['positions_count'];
                                     </tbody>
                                 </table>
                             </div>
-                            <div class="card-footer d-flex-end p-3">
-                                <button type="submit" class="btn btn-primary btn-lg">
+                            <input type="hidden" name="form_end" value="1">
+                            <div class="card-footer d-flex-between p-3">
+                                <span class="dirty-indicator text-muted">تغییری ذخیره‌نشده وجود ندارد.</span>
+                                <button type="submit" class="btn btn-primary btn-lg btn-save-all">
                                     💾 ذخیره کل جدول امتیازات و رنگ‌ها
                                 </button>
                             </div>
@@ -530,7 +579,7 @@ $positionsCount = (int)$event['positions_count'];
             <div class="card max-w-700">
                 <div class="card-header"><h3 class="card-title">تنظیمات اصلی رویداد</h3></div>
                 <div class="card-body">
-                    <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/settings/update')) ?>" enctype="multipart/form-data">
+                    <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/settings/update')) ?>" enctype="multipart/form-data" class="dirty-track-form">
                         <?= csrf_field() ?>
 
                         <div class="form-group">
@@ -563,7 +612,7 @@ $positionsCount = (int)$event['positions_count'];
                             <?php endif; ?>
 
                             <div class="form-group mb-3">
-                                <label for="event_logo_input" class="form-label" style="font-size: 0.9rem;">انتخاب فایل جدید لوگو (PNG, JPG, WEBP - حداکثر ۳ مگابایت):</label>
+                                <label for="event_logo_input" class="form-label" style="font-size: 0.9rem;">انتخاب فایل جدید لوگو (PNG, JPG, WEBP - حداکثر <?= $logoMb ?> مگابایت):</label>
                                 <input type="file" id="event_logo_input" name="logo" class="form-control" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
                                 <small class="text-muted">پیشنهاد: تصاویر PNG با پس‌زمینه شفاف زیباترین هماهنگی را با طراحی شیشه‌ای (Glassmorphism) ایجاد می‌کنند. (فایل SVG به دلایل امنیتی پذیرفته نمی‌شود.)</small>
                             </div>
@@ -624,8 +673,13 @@ $positionsCount = (int)$event['positions_count'];
                                 <?php if (!empty($event['venue_id'])): ?> · <a href="<?= e(path_url('/admin/venues/' . (int)$event['venue_id'])) ?>">طبقات و نقطه‌های این محل</a><?php endif; ?>
                             </small>
                             <?php if (!empty($event['venue_id'])): ?>
-                                <small class="text-danger d-block">توجه: تغییر محل، محل نصب تگ‌های فعلی را پاک می‌کند.</small>
+                                <small class="text-danger d-block">توجه: تغییر محل، محل نصب تگ‌های فعلی و تقسیم کار نصاب‌ها را پاک می‌کند.</small>
                             <?php endif; ?>
+                            <label class="custom-control-label mt-2">
+                                <input type="checkbox" name="only_placed_tags" value="1" <?= (int)$event['only_placed_tags'] === 1 ? 'checked' : '' ?> class="custom-checkbox">
+                                فقط تگ‌هایی که نصب آن‌ها ثبت شده امتیاز بدهند
+                            </label>
+                            <small class="text-muted d-block">فقط وقتی محل برگزاری انتخاب شده باشد اثر دارد. تگ «جمع‌آوری‌شده» و «گم‌شده» در هر حال امتیاز نمی‌دهد.</small>
                         </div>
 
                         <div class="form-group">
@@ -664,8 +718,17 @@ $positionsCount = (int)$event['positions_count'];
                             <small class="text-muted d-block">جلوی ثبت تگ به نام تیم‌های دیگر برای پر کردن ظرفیت تگ را می‌گیرد. در صورت اشتباه، از تب تیم‌ها می‌توانید قفل گوشی‌ها را آزاد کنید. «پاکسازی ثبت‌ها» قفل گوشی‌ها را هم آزاد می‌کند.</small>
                         </div>
 
-                        <div class="form-actions mt-4">
-                            <button type="submit" class="btn btn-primary btn-lg">ذخیره تنظیمات رویداد</button>
+                        <div class="form-group">
+                            <label class="custom-control-label">
+                                <input type="checkbox" name="require_team_pin" value="1" <?= $pinOn ? 'checked' : '' ?> class="custom-checkbox">
+                                رمز تیم لازم باشد (هر گوشی اولین بار رمز ۶ رقمی تیم خود را وارد می‌کند)
+                            </label>
+                            <small class="text-muted d-block">مطمئن‌ترین راه جلوگیری از ثبت به نام تیم‌های دیگر. رمزها خودکار ساخته می‌شوند و در تب «تیم‌ها» دیده می‌شوند؛ پیش از شروع مسابقه رمز هر تیم را به خودش بدهید.</small>
+                        </div>
+
+                        <div class="form-actions mt-4 d-flex-between">
+                            <button type="submit" class="btn btn-primary btn-lg btn-save-all">ذخیره تنظیمات رویداد</button>
+                            <span class="dirty-indicator text-muted">تغییری ذخیره‌نشده وجود ندارد.</span>
                         </div>
                     </form>
                 </div>
@@ -710,7 +773,7 @@ $positionsCount = (int)$event['positions_count'];
                             <?php endif; ?>
                         </div>
                     </div>
-                    <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/board/regenerate')) ?>" class="inline-form" onsubmit="return confirm('لینک فعلی لیدربورد عمومی باطل می‌شود. ادامه می‌دهید؟');">
+                    <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/board/regenerate')) ?>" class="inline-form" data-confirm="لینک فعلی لیدربورد عمومی باطل می‌شود. ادامه می‌دهید؟">
                         <?= csrf_field() ?>
                         <button type="submit" class="btn btn-sm btn-danger">🔁 ساخت لینک جدید (ابطال لینک فعلی)</button>
                     </form>
@@ -757,6 +820,40 @@ $positionsCount = (int)$event['positions_count'];
                             </a>
                         </div>
                     </div>
+                </div>
+            </div>
+
+            <div class="card max-w-700 mt-4">
+                <div class="card-header">
+                    <h3 class="card-title">نسخه‌های پشتیبان ثبت‌ها</h3>
+                    <small class="text-muted">پیش از هر «پاکسازی ثبت‌ها» و هر بازگردانی، یک نسخه خودکار ساخته می‌شود (<?= fa_num(CLAIM_BACKUPS_KEEP) ?> نسخه آخر نگه داشته می‌شود).</small>
+                </div>
+                <div class="card-body p-0">
+                    <?php if (empty($claim_backups)): ?>
+                        <p class="text-muted text-center p-4">هنوز نسخه پشتیبانی وجود ندارد.</p>
+                    <?php else: ?>
+                        <div class="table-responsive">
+                            <table class="table">
+                                <thead><tr><th>زمان</th><th>علت</th><th>تعداد ثبت</th><th>کاربر</th><th></th></tr></thead>
+                                <tbody>
+                                    <?php foreach ($claim_backups as $bk): ?>
+                                        <tr>
+                                            <td><?= format_jalali($bk['created_at'], true, true) ?></td>
+                                            <td><?= $bk['reason'] === 'reset' ? 'پاکسازی ثبت‌ها' : 'پیش از بازگردانی' ?></td>
+                                            <td><?= fa_num($bk['claims_count']) ?></td>
+                                            <td><?= e($bk['display_name'] ?: ($bk['username'] ?: '—')) ?></td>
+                                            <td>
+                                                <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/backups/' . (int)$bk['id'] . '/restore')) ?>" class="inline-form" data-confirm="ثبت‌های فعلی با این نسخه (<?= fa_num($bk['claims_count']) ?> ثبت) جایگزین شوند؟ از ثبت‌های فعلی هم پیش از جایگزینی نسخه پشتیبان گرفته می‌شود.">
+                                                    <?= csrf_field() ?>
+                                                    <button type="submit" class="btn btn-sm btn-outline-primary">↩️ بازگردانی</button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
