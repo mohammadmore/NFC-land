@@ -320,6 +320,11 @@ check('خروجی رمز تیم‌ها', strpos($a->body, $app->val("SELECT pin 
 // ------------------------------------------------------------------
 section('همه صفحه‌ها باز می‌شوند');
 $app->run("UPDATE events SET venue_id=$vid WHERE id=$eid");
+foreach (['colors' => 'colors/update-points', 'teams' => 'teams/update-bulk', 'tags' => 'tags/update-bulk'] as $t => $act) {
+    $a->get("$E?tab=$t");
+    $ok = preg_match('#<form [^>]*' . $act . '".*?(<button type="submit"[^>]*>)#s', $a->body, $m) && strpos($m[1], 'formaction') === false;
+    check("Enter در جدول $t دکمه حذف را فعال نمی‌کند", $ok, isset($m[1]) ? $m[1] : '');
+}
 $pages = ['/admin/events', '/admin/venues', $V, "$V/floors/{$fl[0]}/plan", "$V/floors/{$fl[1]}/plan?mode=sketch", '/admin/users', '/admin/field', "/admin/field/event/$eid", "/admin/field/event/$eid/team", "/admin/field/event/$eid/print",
     "/admin/field/tag/{$tags[0]['id']}", "/$A", "/$A?as=player", "$E/tags/print", "$E/export/claims", "$E/teams/{$teams[0]}/claims-json"];
 foreach (['settings', 'colors', 'teams', 'tags', 'leaderboard', 'export'] as $t) {
@@ -422,6 +427,38 @@ if (!$mysql) {
     unlink($big);
     check('فایل بزرگ‌تر از سقف سرور پیام حجم می‌گیرد، نه «فرم منقضی»', $x->status === 413 && $x->has('حجم'), [$x->status, $x->text()]);
 }
+
+// ------------------------------------------------------------------
+section('هشدار تگ مشکوک');
+if (!defined('APP_INIT')) {
+    define('APP_INIT', true);
+}
+require_once dirname(__DIR__) . '/map/inc/field.php';
+$ago = function ($min) { return gmdate('Y-m-d H:i:s', time() - $min * 60); };
+$tg = function ($id) use ($ago) { return ['id' => $id, 'status' => 'placed', 'zone_id' => 1, 'placed_at' => $ago(300), 'verified_at' => null]; };
+$list = [$tg(1), $tg(2), $tg(3)];
+check('تگ بی‌فعالیت با دو ثبت تازه در همان بخش مشکوک است', field_stale_tags($list, [2 => [$ago(50)], 3 => [$ago(40)]], 4) === [1 => true]);
+$st = field_stale_tags($list, [1 => [$ago(45)], 2 => [$ago(100)], 3 => [$ago(90)]], 4);
+check('ثبت‌های قدیمی‌تر از آخرین فعالیت تگ هشدار نمی‌سازد', !isset($st[1]), $st);
+check('تگ پرشده مشکوک نیست', field_stale_tags([$tg(1), $tg(2)], [1 => [$ago(200)], 2 => [$ago(50), $ago(40)]], 1) === []);
+
+// ------------------------------------------------------------------
+section('انتقال به HTTPS');
+$raw = function () use ($app) {
+    $b = $app->browser();
+    $ch = $b->handle('GET', $app->base . '/admin/login', null, []);
+    $b->absorb($ch, curl_exec($ch));
+    return isset($b->responseHeaders['location']) ? $b->responseHeaders['location'] : '';
+};
+check('پیش از اولین ورود با HTTPS، انتقالی نیست', $raw() === '');
+$app->run('DELETE FROM rate_limits');
+$s = $app->browser();
+$s->headers = ['X-Forwarded-Proto: https'];
+$s->get('/admin/login');
+$tk = preg_match('/name="csrf_token" value="([0-9a-f]+)"/', $s->body, $m) ? $m[1] : '';
+$ch = $s->handle('POST', $app->base . '/admin/login', ['username' => 'admin', 'password' => $ADMIN_PASS, 'csrf_token' => $tk], []);
+$s->absorb($ch, curl_exec($ch));
+check('پس از ورود با HTTPS، بازدید HTTP منتقل می‌شود', strpos($raw(), 'https://127.0.0.1') === 0, $raw());
 
 $log = is_file($app->dir . '/server.log') ? file_get_contents($app->dir . '/server.log') : '';
 // سرور داخلی PHP خودش رد شدن فایل بزرگ در تست بالا را گزارش می‌کند

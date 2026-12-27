@@ -1419,7 +1419,7 @@ body.is-scan-view { background: #090d16; }
 /* ==========================================================================
    Tag label printing (/admin/events/{id}/tags/print)
    ========================================================================== */
-body.print-page { background: #f1f5f9; padding: 1rem; }
+body.print-page { display: block; background: #f1f5f9; padding: 1rem; }
 .print-toolbar {
     display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: center;
     background: #fff; border: 1px solid var(--border-color, #e2e8f0); border-radius: 10px;
@@ -1628,3 +1628,5 @@ a.plan-pin { cursor: pointer; }
     .print-floor { padding: 0; margin: 0; border-radius: 0; }
     .plan-pin, .plan-box { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+.default-submit { display: none; }

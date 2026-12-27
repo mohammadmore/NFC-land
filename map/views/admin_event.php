@@ -266,6 +266,8 @@ $logoMb = fa_mb(upload_limit(LOGO_MAX_MB));
                 <div id="nfcWriteStatus" class="nfc-write-status" style="display: none;" role="status" aria-live="polite"></div>
                 <div class="card-body p-0">
                     <form id="tagsBulkForm" class="dirty-track-form" data-bulk="tags" method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/tags/update-bulk')) ?>">
+                            <?php /* دکمه پیش‌فرض: Enter در خانه‌های جدول «ذخیره» کند، نه «حذف» ردیف اول */ ?>
+                            <button type="submit" class="default-submit" tabindex="-1" aria-hidden="true"></button>
                         <?= csrf_field() ?>
                         <!-- دکمه پیش‌فرض فرم: Enter در کادرها «ذخیره» را اجرا می‌کند، نه حذف ردیف اول -->
                         <button type="submit" class="default-submit-hidden" tabindex="-1" aria-hidden="true">ذخیره</button>
@@ -388,6 +390,8 @@ $logoMb = fa_mb(upload_limit(LOGO_MAX_MB));
                 </div>
                 <div class="card-body p-0">
                     <form id="teamsBulkForm" class="dirty-track-form" data-bulk="teams" method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/teams/update-bulk')) ?>">
+                            <?php /* دکمه پیش‌فرض: Enter در خانه‌های جدول «ذخیره» کند، نه «حذف» ردیف اول */ ?>
+                            <button type="submit" class="default-submit" tabindex="-1" aria-hidden="true"></button>
                         <?= csrf_field() ?>
                         <!-- دکمه پیش‌فرض فرم: Enter در کادرها «ذخیره» را اجرا می‌کند، نه حذف ردیف اول -->
                         <button type="submit" class="default-submit-hidden" tabindex="-1" aria-hidden="true">ذخیره</button>
@@ -504,6 +508,8 @@ $logoMb = fa_mb(upload_limit(LOGO_MAX_MB));
                         <p class="text-center text-muted p-4">هیچ رنگی تعریف نشده است. ابتدا یک رنگ اضافه کنید.</p>
                     <?php else: ?>
                         <form class="dirty-track-form" method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/colors/update-points')) ?>">
+                            <?php /* دکمه پیش‌فرض: Enter در خانه‌های جدول «ذخیره» کند، نه «حذف» ردیف اول */ ?>
+                            <button type="submit" class="default-submit" tabindex="-1" aria-hidden="true"></button>
                             <?= csrf_field() ?>
                             <div class="table-responsive">
                                 <table class="table points-matrix-table">

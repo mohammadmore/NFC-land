@@ -3,6 +3,14 @@
  */
 
 document.addEventListener('DOMContentLoaded', function () {
+    // روی گوشی تب‌ها و منو یک ردیف پیمایشی هستند؛ مورد فعال باید دیده شود
+    document.querySelectorAll('.nav-tabs, .header-nav').forEach(function (bar) {
+        const active = bar.querySelector('.active');
+        if (!active || bar.scrollWidth <= bar.clientWidth) return;
+        const b = bar.getBoundingClientRect(), t = active.getBoundingClientRect();
+        bar.scrollLeft += (t.left + t.width / 2) - (b.left + b.width / 2);
+    });
+
     // ==========================================
     // ۱. کپی کردن پیوند تگ در کلیپ‌بورد
     // ==========================================

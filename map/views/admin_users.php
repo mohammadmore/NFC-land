@@ -64,10 +64,12 @@ $extra_scripts = ['/assets/admin.js'];
                                                 <button type="submit" class="btn btn-sm btn-secondary"><?= (int)$u['is_active'] === 1 ? 'غیرفعال‌سازی' : 'فعال‌سازی' ?></button>
                                             </form>
                                         <?php endif; ?>
+                                        <?php if (!$self): ?>
                                         <form method="POST" action="<?= e(path_url('/admin/users/' . $uid . '/reset-password')) ?>" class="inline-form" data-confirm="برای این کاربر رمز موقت جدید ساخته شود؟ رمز فعلی دیگر کار نمی‌کند.">
                                             <?= csrf_field() ?>
                                             <button type="submit" class="btn btn-sm btn-outline-primary">رمز موقت جدید</button>
                                         </form>
+                                        <?php endif; ?>
                                         <?php if (!$self): ?>
                                             <form method="POST" action="<?= e(path_url('/admin/users/' . $uid . '/delete')) ?>" class="inline-form" data-confirm="کاربر «<?= e($u['username']) ?>» حذف شود؟">
                                                 <?= csrf_field() ?>
