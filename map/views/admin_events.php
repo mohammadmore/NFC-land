@@ -14,6 +14,7 @@ $extra_scripts = ['/assets/admin.js'];
         <h1 class="page-title">مدیریت رویدادها</h1>
         <p class="page-subtitle">مشاهده، ایجاد و مدیریت رویدادهای مسابقه</p>
     </div>
+    <a href="<?= e(path_url('/admin/health')) ?>" class="btn btn-secondary">🩺 بررسی هاست</a>
     <?php if (!empty($can_download_db)): ?>
         <form method="POST" action="<?= e(path_url('/admin/backup')) ?>">
             <?= csrf_field() ?>

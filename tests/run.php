@@ -325,7 +325,7 @@ foreach (['colors' => 'colors/update-points', 'teams' => 'teams/update-bulk', 't
     $ok = preg_match('#<form [^>]*' . $act . '".*?(<button type="submit"[^>]*>)#s', $a->body, $m) && strpos($m[1], 'formaction') === false;
     check("Enter در جدول $t دکمه حذف را فعال نمی‌کند", $ok, isset($m[1]) ? $m[1] : '');
 }
-$pages = ['/admin/events', '/admin/venues', $V, "$V/floors/{$fl[0]}/plan", "$V/floors/{$fl[1]}/plan?mode=sketch", '/admin/users', '/admin/field', "/admin/field/event/$eid", "/admin/field/event/$eid/team", "/admin/field/event/$eid/print",
+$pages = ['/admin/health', '/admin/events', '/admin/venues', $V, "$V/floors/{$fl[0]}/plan", "$V/floors/{$fl[1]}/plan?mode=sketch", '/admin/users', '/admin/field', "/admin/field/event/$eid", "/admin/field/event/$eid/team", "/admin/field/event/$eid/print",
     "/admin/field/tag/{$tags[0]['id']}", "/$A", "/$A?as=player", "$E/tags/print", "$E/export/claims", "$E/teams/{$teams[0]}/claims-json"];
 foreach (['settings', 'colors', 'teams', 'tags', 'leaderboard', 'export'] as $t) {
     $pages[] = "$E?tab=$t";
@@ -427,6 +427,25 @@ if (!$mysql) {
     unlink($big);
     check('فایل بزرگ‌تر از سقف سرور پیام حجم می‌گیرد، نه «فرم منقضی»', $x->status === 413 && $x->has('حجم'), [$x->status, $x->text()]);
 }
+
+// ------------------------------------------------------------------
+section('راهنمای هاست');
+$h = $app->browser()->get('/');
+check('آدرس اصلی به صفحه ورود می‌رود', $h->endsWith('/admin/login'), $h->url);
+$h->get('/admin/health');
+check('بررسی هاست بدون ورود دیده نمی‌شود', $h->endsWith('/admin/login'), $h->url);
+$cfg = $app->dir . '/map/inc/config.php';
+$good = file_get_contents($cfg);
+$fresh = str_replace(["'DB_DRIVER', 'sqlite'", "'DB_PASS', '"], ["'DB_DRIVER', 'mysql'", "'DB_PASS', 'wrong"], $good);
+$fresh = preg_replace("/'DB_PORT', \\d+/", "'DB_PORT', 1", $fresh);
+file_put_contents($cfg, $fresh);
+sleep(3); // opcache
+$h->get('/admin/login');
+check('خطای دیتابیس راهنمای قابل فهم می‌دهد و رمز را لو نمی‌دهد', $h->status === 503 && $h->has('MySQL Databases') && !$h->has('wrong'), $h->text());
+file_put_contents($cfg, $good);
+sleep(3);
+$h->get('/admin/login');
+check('پس از اصلاح، برنامه باز می‌شود', $h->status === 200, $h->status);
 
 // ------------------------------------------------------------------
 section('هشدار تگ مشکوک');

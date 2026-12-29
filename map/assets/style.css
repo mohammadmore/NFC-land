@@ -1630,3 +1630,11 @@ a.plan-pin { cursor: pointer; }
 }
 
 .default-submit { display: none; }
+
+/* بررسی هاست */
+.health-list { list-style: none; margin: 0; padding: 0; }
+.health-list li { display: flex; align-items: flex-start; gap: 0.9rem; padding: 0.8rem 0; border-bottom: 1px solid rgba(120, 100, 180, 0.15); }
+.health-list li:last-child { border-bottom: 0; }
+.health-list li > div { min-width: 0; }
+.health-list .badge { flex: 0 0 5rem; text-align: center; }
+.health-list p { margin: 0.15rem 0 0; font-size: 0.92rem; line-height: 1.8; overflow-wrap: anywhere; }

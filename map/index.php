@@ -55,6 +55,10 @@ if (file_exists($configFile)) {
     require_once __DIR__ . '/inc/config.sample.php';
 }
 
+// اگر هاست پیش‌نیازی کم داشته باشد، به جای صفحه سفید راهنمای ساده نمایش داده می‌شود
+require_once __DIR__ . '/inc/preflight.php';
+preflight_check();
+
 // تنظیمات گزارش خطا و مدیریت خطاهای پیش‌بینی‌نشده
 if (defined('APP_DEBUG') && APP_DEBUG) {
     error_reporting(E_ALL);
@@ -148,9 +152,9 @@ if ($basePath !== '' && ($uri === $basePath || strpos($uri, $basePath . '/') ===
     $uri = trim(substr($uri, strlen($basePath)), '/');
 }
 
-// مسیر خالی: /map/ بدون کد
+// مسیر خالی: /map/ بدون کد -> ورود به پنل
 if ($uri === '') {
-    show_404();
+    redirect_to(path_url('/admin/login'));
 }
 
 // ==============================================================================
@@ -294,6 +298,12 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
     if ($adminPath === 'backup' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         require_csrf();
         download_database_backup($pdo);
+    }
+
+    // وضعیت هاست، برای کسی که برنامه را نصب می‌کند
+    if ($adminPath === 'health') {
+        render_view('admin_health', ['page_title' => 'بررسی هاست', 'health' => host_health_report($pdo)]);
+        exit;
     }
 
     // ۴. لیست رویدادها (/admin/events)

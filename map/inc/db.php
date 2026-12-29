@@ -59,7 +59,11 @@ function get_db() {
                 die('خطای اتصال به SQLite: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
             }
             error_log('SQLite connection error: ' . $e->getMessage());
-            die('خطا در اتصال به پایگاه داده SQLite. لطفاً مجوز نوشتن پوشه data را بررسی کنید.');
+            setup_problem_page('برنامه نمی‌تواند اطلاعات را ذخیره کند', [
+                'در File Manager هاست، داخل پوشه برنامه، روی پوشه <code>data</code> راست‌کلیک و <b>Change Permissions</b> را انتخاب کنید.',
+                'عدد <code>755</code> را بگذارید و ذخیره کنید. اگر درست نشد، <code>775</code> را امتحان کنید.',
+                'اگر داخل <code>data</code> فایلی به نام <code>database.sqlite</code> هست، برای آن عدد <code>644</code> بگذارید و هرگز پاکش نکنید.',
+            ]);
         }
     } else {
         $host = defined('DB_HOST') ? DB_HOST : 'localhost';
@@ -85,7 +89,11 @@ function get_db() {
                 die('خطای اتصال به MySQL: ' . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8'));
             }
             error_log('Database connection error: ' . $e->getMessage());
-            die('خطا در اتصال به دیتابیس MySQL. لطفاً مشخصات را در inc/config.php بررسی کنید.');
+            setup_problem_page('اتصال به دیتابیس MySQL برقرار نشد', [
+                'در File Manager فایل <code>inc/config.php</code> را با <b>Edit</b> باز کنید.',
+                'نام دیتابیس، نام کاربر و رمز را با چیزی که در cPanel، بخش <b>MySQL Databases</b> ساخته‌اید مقایسه کنید. نام‌ها معمولاً پیشوند حساب هاست دارند.',
+                'در همان بخش مطمئن شوید کاربر به دیتابیس اضافه شده و <b>ALL PRIVILEGES</b> دارد.',
+            ]);
         }
     }
 

@@ -25,7 +25,7 @@ AddDefaultCharset UTF-8
 </IfModule>
 
 # ۵. محافظت از فایل‌های حساس
-<FilesMatch "^(config\.php|config\.sample\.php|\.env.*|\.git.*|composer\..*|package\..*|README\.md|.*\.sqlite.*|\.perms_fixed|\.user\.ini|\.schema\.lock)$">
+<FilesMatch "^(config\.php|config\.sample\.php|\.env.*|\.git.*|composer\..*|package\..*|README\.md|.*\.sqlite.*|\.perms_fixed|\.user\.ini|\.schema\.lock|setup\.php|fix_permissions\.php)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
