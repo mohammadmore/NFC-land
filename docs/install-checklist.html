@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>چک‌لیست نصب روی هاست</title>
+<meta name="claude:search" content="Persian step-by-step checklist for installing or updating the NFC tag scoring app on cPanel hosting. The reader picks new install or update, enters the site address, ticks steps and copies links. Deep teal page with large numbered steps and a troubleshooting section. Also: deployment guide, setup checklist.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1f22);--ink:light-dark(#10272b,#e6f1f0);--soft:light-dark(#4a6367,#a3bcbc);--line:light-dark(#cfdcdc,#2b4549);--field:light-dark(#e2f0ee,#16333a);--deep:#0b4a52;--hot:light-dark(#c2410c,#ffa36b);--warn:light-dark(#ffe9d6,#46270f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.9 Vazirmatn,Tahoma,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}.in{max-width:860px;margin:auto}
+header{background:var(--deep);color:#fff}h1{font-size:clamp(30px,6vw,46px);line-height:1.3;margin:0 0 8px;font-weight:800}
+header p{margin:0 0 20px;max-width:60ch}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
+fieldset{border:0;padding:0;margin:0}legend,.lb{font-weight:600;margin-bottom:6px;display:block;padding:0}
+.pick{display:flex;gap:8px}.pick label{flex:1;border:2px solid #7fb3b5;border-radius:10px;padding:8px 10px;cursor:pointer;text-align:center;min-height:48px}
+.pick input{position:absolute;opacity:0}.pick label:has(:checked){background:#fff;color:#0b4a52;border-color:#fff;font-weight:600}.pick label:has(:focus-visible){outline:3px solid #ffb27d;outline-offset:2px}
+input[type=text]{width:100%;min-height:48px;border:2px solid #7fb3b5;border-radius:10px;background:#fff;color:#10272b;font:16px/1.4 Vazirmatn,Tahoma,sans-serif;padding:8px 12px;direction:ltr;text-align:left}
+.bar{position:sticky;top:0;z-index:2;background:var(--field);padding:10px max(5vw,16px);border-bottom:1px solid var(--line)}
+.bar .in{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.track{flex:1 1 140px;height:12px;border-radius:9px;background:var(--bg);overflow:hidden}.track i{display:block;height:100%;width:0;background:var(--hot)}
+h2{font-size:clamp(23px,4vw,30px);line-height:1.4;margin:0 0 4px;font-weight:800}
+section{padding:26px 0;border-bottom:1px solid var(--line)}
+.steps{list-style:none;margin:0;padding:0}.steps label{display:flex;gap:14px;padding:11px 0;cursor:pointer;align-items:flex-start}
+.steps input{flex:none;width:26px;height:26px;margin:4px 0 0;accent-color:var(--hot)}.steps label:has(:checked) span{color:var(--soft);text-decoration:line-through}
+section .no,section .ok{color:var(--ink)}.no{background:var(--warn);border-radius:10px;padding:10px 14px;margin:10px 0;font-weight:600}.ok{background:var(--field);border-radius:10px;padding:10px 14px;margin:10px 0}
+code,.en{direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere}code{background:var(--field);border-radius:5px;padding:1px 6px;font:600 .9em ui-monospace,Consolas,monospace}
+.en{font-weight:600}button{font:600 15px Vazirmatn,Tahoma,sans-serif;min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);padding:4px 14px;cursor:pointer}
+.cp{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:4px 0 10px}.cp code{flex:1 1 220px;padding:9px 12px}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+details{border-bottom:1px solid var(--line);padding:6px 0}summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:44px}details p{margin:0 0 10px}
+html{scroll-padding-top:80px}
+@media print{.bar,button{display:none}header{background:#fff;color:#000}}
+</style></head><body>
+<header class="band"><div class="in"><h1>چک‌لیست نصب روی هاست</h1>
+<p>برای هاست cPanel نوشته شده و به کدنویسی نیاز ندارد. مرحله‌ها را به ترتیب انجام دهید و هر کدام را که تمام شد تیک بزنید. تیک‌ها در همین مرورگر می‌مانند.</p>
+<div class="set"><fieldset><legend>کدام حالت را دارید؟</legend><div class="pick"><label><input type="radio" name="m" id="m-new" value="new" checked>نصب تازه</label><label><input type="radio" name="m" id="m-up" value="up">به‌روزرسانی</label></div></fieldset>
+<div><label class="lb" for="dom">آدرس سایت شما</label><input type="text" id="dom" placeholder="example.com" autocomplete="off" spellcheck="false"></div></div>
+</div></header>
+<div class="bar"><div class="in"><strong id="num"></strong><div class="track"><i id="fill"></i></div><button id="reset" type="button">پاک کردن تیک‌ها</button></div></div>
+<main class="band"><div class="in"><div id="list"></div>
+<section style="border:0"><h2>اگر به مشکل خوردید</h2><div id="help"></div></section></div></main>
+<script>{
+const $=i=>document.getElementById(i),E=t=>`<span class="en">${t}</span>`,C=t=>`<code>${t}</code>`;
+let S={m:'new',dom:'',done:{}};try{S={...S,...JSON.parse(localStorage.getItem('nfc-install')||'{}')}}catch(e){}
+const esc=s=>s.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const host=()=>esc((S.dom.trim().replace(/^https?:\/\//i,'').replace(/\/.*$/,'').replace(/[^\w.\-:]/g,''))||'example.com');
+const L=p=>`<div class="cp"><code>https://${host()}/map${p}</code><button type="button" data-c="https://${host()}/map${p}">کپی</button></div>`;
+// هر مرحله: [شناسه، متن، حالت (اختیاری)، افزوده زیر مرحله (اختیاری)]
+const G=()=>[
+{t:'وسایل لازم را آماده کنید',s:[
+ ['a1',`نام کاربری و رمز cPanel را آماده کنید (در ایمیل خرید هاست یا پنل شرکت هاستینگ است).`],
+ ['a2',`فایل ${C('nfc-map.zip')} را روی کامپیوتر ذخیره کنید و <b>بازش نکنید</b>.`],
+ ['a3',`وارد cPanel شوید. نشانی آن معمولاً این است: ${C('https://'+host()+'/cpanel')}`],
+ ['a4',`زمانی را انتخاب کنید که مسابقه‌ای در جریان نیست.`,'up']]},
+{t:'پوشه سایت را پیدا کنید',s:[
+ ['b1',`در cPanel بخش ${E('Domains')} را باز کنید و جلوی دامنه خود، ستون ${E('Document Root')} را بخوانید و یادداشت کنید. برای دامنه اصلی معمولاً ${C('public_html')} است.`],
+ ['b2',`به صفحه اصلی cPanel برگردید، ${E('File Manager')} را باز کنید و وارد همان پوشه شوید.`],
+ ['b3',`بالا سمت راست، ${E('Settings')} را بزنید، ${E('Show Hidden Files (dotfiles)')} را تیک بزنید و ${E('Save')} کنید.`],
+ ['b4',`ببینید پوشه ${C('map')} همین‌جا هست.`,'up']],new:`اگر در این پوشه از قبل پوشه‌ای به نام map هست، بالای صفحه «به‌روزرسانی» را انتخاب کنید.`},
+{t:'از نسخه فعلی پشتیبان بگیرید',m:'up',s:[
+ ['c1',`روی پوشه ${C('map')} راست‌کلیک کنید، ${E('Compress')} را بزنید، ${E('Zip Archive')} را انتخاب و تأیید کنید.`],
+ ['c2',`فایل ساخته‌شده را انتخاب کنید و با ${E('Download')} روی کامپیوتر ذخیره کنید.`],
+ ['c3',`مطمئن شوید فایل دانلود شده و حجمش صفر نیست، سپس همان فایل را از روی هاست پاک کنید (${E('Delete')}).`],
+ ['c4',`اگر برنامه را با MySQL راه انداخته بودید: در cPanel، ${E('phpMyAdmin')} ← دیتابیس برنامه ← ${E('Export')}. اگر نمی‌دانید، از این مورد بگذرید؛ حالت معمول SQLite است و پشتیبانش در همان فایل بالا بود.`]],
+ no:`تا پشتیبان روی کامپیوترتان نیست، جلوتر نروید.`},
+{t:'فایل را آپلود و باز کنید',s:[
+ ['d1',`در همان پوشه مرحله ۲ بمانید؛ <b>داخل</b> پوشه map نروید.`],
+ ['d2',`${E('Upload')} را بزنید، ${C('nfc-map.zip')} را انتخاب کنید و صبر کنید نوار سبز شود. سپس به File Manager برگردید و ${E('Reload')} را بزنید.`],
+ ['d3',`روی فایل zip راست‌کلیک کنید، ${E('Extract')} و بعد ${E('Extract Files')} را بزنید.`],
+ ['d4',`پوشه ${C('map')} را باز کنید. باید پوشه‌های ${C('assets')}، ${C('data')}، ${C('inc')}، ${C('views')} و فایل ${C('index.php')} را ببینید.`],
+ ['d5',`به پوشه قبل برگردید و ${C('nfc-map.zip')} را پاک کنید.`]],
+ no:S.m==='up'?`پوشه map قبلی را پاک نکنید. فایل جدید فقط برنامه را عوض می‌کند و اطلاعات شما سر جایش می‌ماند.`:''},
+{t:'گواهی امن و نسخه PHP را درست کنید',s:[
+ ['e1',`در cPanel، ${E('SSL/TLS Status')} را باز کنید. اگر کنار دامنه قفل سبز نیست، ${E('Run AutoSSL')} را بزنید و چند دقیقه صبر کنید.`],
+ ['e2',`${E('MultiPHP Manager')} یا ${E('Select PHP Version')} را باز کنید و برای این دامنه نسخه ${C('8.3')} را انتخاب کنید. اگر نبود، هر نسخه از 7.4 به بالا.`],
+ ['e3',`این آدرس را در مرورگر باز کنید. باید صفحه «ورود به پنل مدیریت» را ببینید:`,'',L('/')]],
+ ok:`اگر هاست چیزی کم داشته باشد، همین صفحه به فارسی می‌گوید چه کاری باید بکنید.`},
+{t:'وارد پنل شوید و رمز بگذارید',s:[
+ ['f0',`اول با همان نام کاربری و رمز قبلی خود وارد شوید. اگر وارد شدید، سه مورد بعدی را هم تیک بزنید و رد شوید.`,'up'],
+ ['f1',`در File Manager به پوشه ${C('map/data')} بروید، فایل ${C('initial-password.php')} را انتخاب و ${E('View')} را بزنید. رمز جلوی «رمز اولیه» نوشته شده است.`],
+ ['f2',`با نام کاربری ${C('admin')} و همان رمز وارد شوید.`],
+ ['f3',`برنامه از شما رمز جدید می‌خواهد. رمزی با حداقل ۸ حرف بگذارید و جای امن یادداشت کنید.`]],
+ ok:S.m==='up'?`اگر رمز قبلی admin1234 بود، دیگر کار نمی‌کند و باید از فایل بالا رمز جدید را بردارید.`:`فایل رمز بعد از تغییر رمز خودش پاک می‌شود.`},
+{t:'صفحه بررسی هاست را ببینید',s:[
+ ['g1',`در صفحه «رویدادها» دکمه <b>«بررسی هاست»</b> را بزنید، یا این آدرس را باز کنید:`,'',L('/admin/health')],
+ ['g2',`هر ردیفی که «مشکل» دارد، راه حلش زیر همان نوشته شده است. انجام دهید و صفحه را تازه کنید تا «مشکل» نماند.`],
+ ['g3',`در ردیف «شروع لینک تگ‌ها» مطمئن شوید آدرس با ${C('https://')} شروع می‌شود و دامنه درست است.`]],
+ no:`تا این صفحه درست نشده، هیچ تگی را رایت نکنید؛ آدرس اشتباه روی همه تگ‌ها می‌ماند.`},
+{t:'اطلاعات قبلی را کنترل کنید',m:'up',s:[
+ ['h1',`رویدادها، تیم‌ها و جدول امتیازها را باز کنید و مطمئن شوید همه سر جایشان هستند.`],
+ ['h2',`یک تگ قدیمی را با گوشی لمس کنید؛ باید صفحه همان تگ باز شود.`]]},
+{t:'اولین رویداد را بسازید',m:'new',s:[
+ ['i1',`در صفحه رویدادها، فرم «ایجاد رویداد جدید» را پر و ثبت کنید. برای جلوگیری از تقلب، «رمز تیم لازم باشد» را هم تیک بزنید.`],
+ ['i2',`در بخش رنگ‌ها، رنگ تگ‌ها را اضافه کنید، امتیاز هر رتبه را بنویسید و دکمه ذخیره جدول را بزنید.`],
+ ['i3',`در بخش تیم‌ها، نام تیم‌ها را هر کدام در یک خط بنویسید و اضافه کنید.`],
+ ['i4',`در بخش تگ‌ها، تعداد و رنگ را انتخاب کنید و «تولید خودکار تگ‌ها» را بزنید.`],
+ ['i5',`رویداد نمونه‌ای را که خود برنامه ساخته است حذف کنید تا با مسابقه اصلی اشتباه نشود.`]]},
+{t:'یک تگ واقعی را امتحان کنید',s:[
+ ['j1',`<b>اندروید:</b> پنل را با Chrome باز کنید، به بخش تگ‌ها بروید و کنار یک تگ «رایت» را بزنید و تگ خالی را پشت گوشی بگیرید.<br><b>آیفون:</b> لینک تگ را کپی کنید و با برنامه رایگان NFC Tools روی تگ بنویسید (${E('Write')} ← ${E('Add a record')} ← ${E('URL')}).`],
+ ['j2',`تگ را با گوشی دیگری که <b>وارد پنل نشده</b> لمس کنید، تیم را انتخاب و ثبت کنید. گوشی مدیر امتیاز ثبت نمی‌کند.`],
+ ['j3',`با گوشی دوم و تیم دیگر هم همان تگ را ثبت کنید و در «لیدربورد و ثبت‌ها» ببینید امتیازها درست است.`],
+ ['j4',`ثبت‌های آزمایشی را با دکمه «پاکسازی ثبت‌ها» پاک کنید. اگر رویدادتان از قبل امتیاز واقعی دارد، به جایش فقط همان ثبت آزمایشی را حذف کنید.`]],
+ ok:`اگر برای رویداد «محل برگزاری» تعیین کرده‌اید، تگ باید اول در پنل «نصب» شود؛ وگرنه امتیاز نمی‌دهد.`},
+{t:'کار را ببندید',s:[
+ ['k1',`در صفحه رویدادها «دانلود پشتیبان کامل» را بزنید و فایل را جای امن نگه دارید.`],
+ ['k2',`آدرس پنل، نام کاربری و رمز را فقط به مسئول مسابقه بدهید.`],
+ ['k3',`روز مسابقه پیش از شروع، یک تگ را دوباره امتحان کنید.`]]}
+].filter(g=>!g.m||g.m===S.m).map(g=>({...g,s:g.s.filter(x=>!x[2]||x[2]===S.m)}));
+const fa=n=>String(n).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
+const key=i=>S.m+i;
+function prog(){const b=[...document.querySelectorAll('.steps input')],d=b.filter(x=>x.checked).length;$('num').textContent=d===b.length?'تمام شد؛ آماده مسابقه‌اید':fa(d)+' از '+fa(b.length)+' انجام شد';$('fill').style.width=100*d/b.length+'%'}
+function save(){try{localStorage.setItem('nfc-install',JSON.stringify(S))}catch(e){}}
+function draw(){$('list').innerHTML=G().map((g,n)=>`<section><h2>${fa(n+1)}. ${g.t}</h2>${g.no?`<p class="no">${g.no}</p>`:''}${g.new&&S.m==='new'?`<p class="ok">${g.new}</p>`:''}<ul class="steps">${g.s.map(x=>`<li><label><input type="checkbox" id="${x[0]}"${S.done[key(x[0])]?' checked':''}><span>${x[1]}</span></label>${x[3]||''}</li>`).join('')}</ul>${g.ok?`<p class="ok">${g.ok}</p>`:''}</section>`).join('');prog()}
+$('list').addEventListener('change',e=>{S.done[key(e.target.id)]=e.target.checked;save();prog()});
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b)navigator.clipboard.writeText(b.dataset.c).then(()=>{b.textContent='کپی شد';setTimeout(()=>b.textContent='کپی',1500)}).catch(()=>{b.textContent='دستی کپی کنید'})});
+$('dom').value=S.dom;$('dom').addEventListener('input',e=>{S.dom=e.target.value;save();draw()});
+for(const r of document.querySelectorAll('[name=m]')){r.checked=r.value===S.m;r.addEventListener('change',()=>{S.m=r.value;save();draw()})}
+$('reset').addEventListener('click',()=>{const b=$('reset');if(!b.dataset.s){b.dataset.s=1;b.textContent='مطمئنید؟ دوباره بزنید';setTimeout(()=>{delete b.dataset.s;b.textContent='پاک کردن تیک‌ها'},3000);return}S.done={};save();draw()});
+$('help').innerHTML=[
+['صفحه سفید یا خطای 500 می‌بینم',`نسخه PHP را در مرحله PHP روی 8.3 بگذارید. اگر درست نشد، در File Manager فایل ${C('map/.htaccess')} را ببینید؛ اگر نیست، zip را دوباره Extract کنید. در آخر از پشتیبانی هاست بخواهید متن خطای ${C('error_log')} را برایتان بفرستد.`],
+['خطای 404 می‌بینم',`پوشه اشتباه است: ${C('map')} باید مستقیم داخل ${E('Document Root')} همان دامنه باشد، نه داخل پوشه دیگر. مثلاً ${C('map/map')} اشتباه است. اگر صفحه اول باز می‌شود ولی بقیه 404 هستند، فایل ${C('.htaccess')} آپلود نشده است.`],
+['خطای 403 می‌بینم',`روی پوشه ${C('map')} راست‌کلیک کنید، ${E('Change Permissions')} و عدد ${C('755')}. اگر ماند، به پشتیبانی هاست خبر دهید.`],
+['مرورگر می‌گوید سایت امن نیست',`گواهی هنوز صادر نشده است. AutoSSL را دوباره اجرا کنید و تا یک ساعت صبر کنید. اگر نشد، به پشتیبانی بگویید «برای دامنه من SSL فعال کنید».`],
+['رمز اولیه کار نمی‌کند یا فراموش شد',`رمز را بدون فاصله اضافه کپی کنید. بعد از ۵ بار اشتباه، ۱۵ دقیقه صبر کنید. اگر رمزی را که خودتان گذاشته‌اید فراموش کرده‌اید، مدیر دیگری می‌تواند از بخش «کاربران» رمز موقت بسازد.`],
+['بعد از به‌روزرسانی، اطلاعاتم نیست',`چیزی را پاک نکنید و رویداد جدید نسازید. احتمالاً zip در پوشه دیگری باز شده است؛ جای پوشه ${C('map')} را کنترل کنید. اگر لازم شد، پوشه ${C('data')} را از فایل پشتیبان مرحله ۳ برگردانید.`],
+['دکمه «رایت» را نمی‌بینم',`این دکمه فقط در Chrome روی گوشی اندروید دارای NFC و با آدرس https دیده می‌شود. در بقیه گوشی‌ها از NFC Tools استفاده کنید.`]
+].map(h=>`<details><summary>${h[0]}</summary><p>${h[1]}</p></details>`).join('');
+draw();}</script></body></html>

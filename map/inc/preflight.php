@@ -68,7 +68,7 @@ function host_health_report($pdo) {
     };
 
     $add(version_compare(PHP_VERSION, '7.4.0', '>=') ? 'ok' : 'bad', 'نسخه PHP', PHP_VERSION);
-    $add('ok', 'پایگاه‌داده', db_is_mysql($pdo) ? 'MySQL / MariaDB؛ متصل است.' : 'SQLite؛ متصل است و به تنظیم دستی نیاز ندارد.');
+    $add('ok', 'پایگاه‌داده', db_is_mysql($pdo) ? 'متصل است (MySQL / MariaDB).' : 'متصل است (SQLite) و به تنظیم دستی نیاز ندارد.');
 
     $https = is_ssl();
     $add($https ? 'ok' : 'bad', 'اتصال امن (HTTPS)', $https
@@ -76,7 +76,7 @@ function host_health_report($pdo) {
         : 'این صفحه با http باز شده است. در cPanel بخش SSL/TLS Status گواهی را فعال کنید و سپس پنل را با https:// باز کنید. تا آن زمان تگ‌ها را رایت نکنید، چون لینک آن‌ها http می‌شود.');
 
     $link = url('/');
-    $add(strpos($link, 'https://') === 0 ? 'ok' : 'warn', 'شروع لینک تگ‌ها', $link . ' — لینک همه تگ‌ها و QRها با همین آدرس ساخته می‌شود. اگر آدرس نهایی سایت نیست، پنل را از آدرس درست باز کنید.');
+    $add(strpos($link, 'https://') === 0 ? 'ok' : 'warn', 'شروع لینک تگ‌ها', 'لینک همه تگ‌ها با این آدرس ساخته می‌شود: ' . $link . ' اگر آدرس نهایی سایت نیست، پنل را از آدرس درست باز کنید.');
 
     $root = dirname(__DIR__);
     foreach (['data' => 'اطلاعات برنامه', 'assets/uploads' => 'لوگوها'] as $dir => $what) {

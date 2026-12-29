@@ -29,7 +29,7 @@ foreach ($health as $h) {
             <?php foreach ($health as $h): ?>
                 <li>
                     <span class="badge <?= e($marks[$h['state']][0]) ?>"><?= e($marks[$h['state']][1]) ?></span>
-                    <div><strong><?= e($h['title']) ?></strong><p dir="auto"><?= e($h['detail']) ?></p></div>
+                    <div><strong><?= e($h['title']) ?></strong><p><?= e($h['detail']) ?></p></div>
                 </li>
             <?php endforeach; ?>
         </ul>
