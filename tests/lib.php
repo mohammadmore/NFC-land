@@ -271,6 +271,13 @@ class App
         return new Browser($this->base);
     }
 
+    /** نام فایل پایگاه‌داده در نصب تازه تصادفی است */
+    public function dbFile()
+    {
+        $files = glob($this->dir . '/map/data/database*.sqlite');
+        return $files ? $files[0] : $this->dir . '/map/data/database.sqlite';
+    }
+
     public function db()
     {
         if (!$this->pdo) {
@@ -279,7 +286,7 @@ class App
                 $c = $this->mysql;
                 $this->pdo = new PDO("mysql:host={$c['host']};port={$c['port']};dbname={$c['name']};charset=utf8mb4", $c['user'], $c['pass'], $opt);
             } else {
-                $this->pdo = new PDO('sqlite:' . $this->dir . '/map/data/database.sqlite', null, null, $opt);
+                $this->pdo = new PDO('sqlite:' . $this->dbFile(), null, null, $opt);
                 $this->pdo->exec('PRAGMA busy_timeout = 10000');
             }
         }

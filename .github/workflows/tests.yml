@@ -24,7 +24,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: gd, exif, pdo_sqlite, pdo_mysql, mbstring, curl, posix
+          extensions: gd, exif, pdo_sqlite, pdo_mysql, mbstring, curl, posix, zip
           coverage: none
       - name: Syntax
         run: |

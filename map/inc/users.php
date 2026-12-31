@@ -36,6 +36,7 @@ function count_active_admins($pdo, $excludeId = 0) {
  */
 function save_event_access($pdo, $userId, $role) {
     db_run($pdo, 'DELETE FROM event_access WHERE user_id = :u', ['u' => (int)$userId]);
+    db_run($pdo, 'UPDATE admins SET all_events = :a WHERE id = :u', ['a' => $role === 'placer' && !empty($_POST['all_events']) ? 1 : 0, 'u' => (int)$userId]);
     if ($role === 'admin' || empty($_POST['events'])) {
         return;
     }
@@ -60,7 +61,7 @@ function handle_user_routes($pdo, $adminPath, $me) {
 
     // فهرست کاربران
     if ($adminPath === 'users') {
-        $users = $pdo->query('SELECT id, username, display_name, role, is_active, must_change_password, created_at FROM admins ORDER BY role ASC, id ASC')->fetchAll();
+        $users = $pdo->query('SELECT id, username, display_name, role, is_active, all_events, must_change_password, totp_secret, created_at FROM admins ORDER BY role ASC, id ASC')->fetchAll();
         $access = [];
         foreach (db_all($pdo, 'SELECT user_id, event_id FROM event_access') as $r) {
             $access[(int)$r['user_id']][(int)$r['event_id']] = true;
@@ -109,11 +110,14 @@ function handle_user_routes($pdo, $adminPath, $me) {
             flash_set('error', 'این نام کاربری قبلاً ثبت شده است.', 'error');
             redirect_to($back);
         }
+        if ($role !== 'admin' && empty($_POST['events']) && !($role === 'placer' && !empty($_POST['all_events']))) {
+            flash_set('warning', 'برای «' . $username . '» هنوز رویدادی انتخاب نشده و پس از ورود چیزی نمی‌بیند. از فهرست کاربران، رویدادش را مشخص کنید.', 'warning');
+        }
         flash_set('success', 'کاربر «' . $username . '» (' . $roles[$role] . ') ساخته شد. رمز موقت: ' . $temp . ' — این رمز فقط همین یک بار نمایش داده می‌شود و کاربر باید در اولین ورود آن را تغییر دهد.', 'success');
         redirect_to($back);
     }
 
-    if (!preg_match('#^users/(\d+)/(update|toggle|reset-password|delete)$#', $adminPath, $m)) {
+    if (!preg_match('#^users/(\d+)/(update|toggle|reset-password|reset-2fa|delete)$#', $adminPath, $m)) {
         show_404();
     }
     $userId = (int)$m[1];
@@ -165,6 +169,11 @@ function handle_user_routes($pdo, $adminPath, $me) {
             'id' => $userId,
         ]);
         flash_set('success', 'رمز موقت جدید «' . $target['username'] . '»: ' . $temp . ' — این رمز فقط همین یک بار نمایش داده می‌شود. اگر این کاربر وارد سامانه بود، از همه دستگاه‌ها خارج شد.', 'success');
+    } elseif ($action === 'reset-2fa') {
+        if (!$isSelf) {
+            tfa_disable($pdo, $userId);
+            flash_set('success', 'تأیید دومرحله‌ای «' . $target['username'] . '» برداشته شد و ورود بعدی فقط با رمز است. از کاربر بخواهید دوباره روشنش کند.', 'success');
+        }
     } elseif ($action === 'delete') {
         if ($isSelf || $isLastAdmin) {
             flash_set('error', $isSelf ? 'نمی‌توانید حساب خودتان را حذف کنید.' : 'حداقل یک مدیر فعال باید باقی بماند.', 'error');

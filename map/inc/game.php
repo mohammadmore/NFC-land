@@ -293,8 +293,7 @@ function event_readiness($pdo, $event) {
     if ($phase === 'before' && $claims > 0) {
         $add('fail', 'امتیازهای آزمایشی', fa_num($claims) . ' ثبت از قبل وجود دارد. اگر آزمایشی است، پیش از شروع پاکسازی کنید.', $base . 'leaderboard');
     }
-    $protected = !empty($event['require_team_pin']) || !empty($event['lock_device_team']);
-    $add($protected ? 'ok' : 'warn', 'جلوگیری از ثبت به نام تیم دیگر', !empty($event['require_team_pin']) ? 'رمز تیم روشن است. رمز هر تیم را پیش از شروع به خودش بدهید.' : ($protected ? 'هر گوشی پس از اولین ثبت روی تیم خودش قفل می‌شود.' : 'هر کسی می‌تواند به نام هر تیمی ثبت کند.'), $base . 'settings');
+    $add(!empty($event['require_team_pin']) ? 'ok' : 'warn', 'جلوگیری از ثبت به نام تیم دیگر', !empty($event['require_team_pin']) ? 'رمز تیم روشن است. رمز هر تیم را پیش از شروع به خودش بدهید.' : 'رمز تیم خاموش است و هر کسی می‌تواند به نام تیم دیگری ثبت کند؛ قفل گوشی با پاک کردن کوکی دور زده می‌شود. در تنظیمات «رمز تیم لازم باشد» را روشن کنید.', $base . 'settings');
 
     if ($event['approval_status'] === 'changes') {
         $add('warn', 'تأیید مشتری', 'مشتری اصلاح خواسته است: ' . $event['approval_note'], $base . 'settings');
@@ -340,11 +339,14 @@ function audit_from_flash() {
     audit_add(get_db(), $text, $ev);
 }
 
-function audit_add($pdo, $text, $event = null) {
+function audit_add($pdo, $text, $event = null, $user = null) {
+    if ($user === null) {
+        $user = ['id' => isset($_SESSION['admin_id']) ? (int)$_SESSION['admin_id'] : null, 'username' => isset($_SESSION['admin_username']) ? $_SESSION['admin_username'] : null];
+    }
     try {
         db_run($pdo, 'INSERT INTO audit_log (user_id, username, event_id, event_name, detail, created_at) VALUES (:u, :n, :e, :en, :d, :c)', [
-            'u' => isset($_SESSION['admin_id']) ? (int)$_SESSION['admin_id'] : null,
-            'n' => isset($_SESSION['admin_username']) ? str_limit_u($_SESSION['admin_username'], 100) : null,
+            'u' => $user['id'] !== null ? (int)$user['id'] : null,
+            'n' => $user['username'] !== null ? str_limit_u(!empty($user['display_name']) ? $user['display_name'] : $user['username'], 100) : null,
             'e' => $event ? (int)$event['id'] : null,
             'en' => $event ? str_limit_u($event['name'], 150) : null,
             'd' => str_limit_u($text, 500),

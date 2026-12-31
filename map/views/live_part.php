@@ -14,13 +14,13 @@ $idle = array_values(array_filter($board, function ($b) {
 </div>
 <?php if ($problems || $suspicious): ?>
 <div class="card mb-3 live-problems"><div class="card-header"><h2 class="card-title">نیاز به بررسی</h2></div><div class="card-body"><ul>
-    <?php foreach (array_slice($problems, 0, 12) as $p): ?><li>⚠ <?= e($p[0]) ?> <a href="<?= e($p[1]) ?>">باز کردن تگ</a></li><?php endforeach; ?>
+    <?php foreach (array_slice($problems, 0, 12) as $p): ?><li><?= ic('warn') ?> <?= e($p[0]) ?> <a href="<?= e($p[1]) ?>">باز کردن تگ</a></li><?php endforeach; ?>
     <?php if (count($problems) > 12): ?><li>و <?= fa_num(count($problems) - 12) ?> تگ دیگر</li><?php endif; ?>
-    <?php foreach ($suspicious as $s): ?><li>⚠ تیم «<?= e($s['team']) ?>» دو تگ (<?= e($s['tags']) ?>) را با <?= fa_num($s['seconds']) ?> ثانیه فاصله ثبت کرده است.</li><?php endforeach; ?>
+    <?php foreach ($suspicious as $s): ?><li><?= ic('warn') ?> تیم «<?= e($s['team']) ?>» دو تگ (<?= e($s['tags']) ?>) را با <?= fa_num($s['seconds']) ?> ثانیه فاصله ثبت کرده است.</li><?php endforeach; ?>
 </ul></div></div>
 <?php endif; ?>
 <div class="dashboard-grid">
-    <div class="card"><div class="card-header"><h2 class="card-title">آخرین ثبت‌ها</h2></div><div class="card-body p-0"><div class="table-responsive"><table class="table">
+    <div class="card"><div class="card-header"><h2 class="card-title">آخرین ثبت‌ها</h2></div><div class="card-body p-0"><div class="table-responsive"><table class="table keep-table">
         <thead><tr><th>ساعت</th><th>تیم</th><th>تگ</th><th>رتبه</th><th>عکس</th></tr></thead><tbody>
         <?php if (!$recent): ?><tr><td colspan="5" class="text-center text-muted p-4">هنوز ثبتی انجام نشده است.</td></tr><?php endif; ?>
         <?php foreach ($recent as $r): ?><tr><td><?= fa_num(utc_to_jalali_input($r['created_at'])[1]) ?></td><td><?= e($r['team_name']) ?></td><td><?= e($r['tag_name']) ?></td><td><?= fa_num($r['claim_rank']) ?></td>

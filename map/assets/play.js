@@ -23,6 +23,7 @@
     if (el && !isShell) {
         state.i18n = JSON.parse(data('i18n') || '{}');
         state.lang = data('lang');
+        state.geo = data('geo') === '1';
         if (parseInt(data('team-id'), 10) > 0) {
             state.me = { id: parseInt(data('team-id'), 10), name: data('team-name') };
         }
@@ -80,7 +81,7 @@
         bar.setAttribute('role', 'status');
         if (state.queue.length) {
             var p = document.createElement('p');
-            p.textContent = '⏳ ' + text('waiting', { n: num(state.queue.length) });
+            p.textContent = text('waiting', { n: num(state.queue.length) });
             bar.appendChild(p);
         }
         if (state.results.length) {
@@ -121,7 +122,7 @@
                     if (!q) return null;
                     var fd = new FormData();
                     fd.append('csrf_token', tok.csrf);
-                    ['team_id', 'answer', 'team_pin'].forEach(function (k) { if (q[k]) fd.append(k, q[k]); });
+                    ['team_id', 'answer', 'team_pin', 'geo'].forEach(function (k) { if (q[k]) fd.append(k, q[k]); });
                     return fetch(base + '/' + q.code, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch', 'X-Offline-Sync': '1' } })
                         .then(function (r) {
                             if (r.status >= 500 || r.status === 403) throw new Error();
@@ -143,7 +144,26 @@
     }
 
     /* ---------- ثبت معمولی، با برگشت به صف در صورت قطع اینترنت ---------- */
+    // محل گوشی فقط وقتی خواسته می‌شود که رویداد آن را لازم کرده باشد؛ بدون پاسخ، سرور دلیل را به بازیکن می‌گوید
+    function locate(needed, next) {
+        if (!needed || !navigator.geolocation) { next(''); return; }
+        navigator.geolocation.getCurrentPosition(function (p) {
+            next(p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6) + ',' + Math.round(p.coords.accuracy));
+        }, function () { next(''); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    }
+
     function submitClaim(form, teamName, reset) {
+        var needed = form.getAttribute('data-geo') === '1';
+        locate(needed, function (pos) {
+            if (needed) {
+                if (!pos) { reset(); notice(text('geo')); return; }
+                form.querySelector('input[name=geo]').value = pos;
+            }
+            sendClaim(form, teamName, reset);
+        });
+    }
+
+    function sendClaim(form, teamName, reset) {
         if (!window.fetch || !window.FormData) { form.submit(); return; }
         var fd = new FormData(form);
         fetch(form.action, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } })
@@ -160,7 +180,7 @@
                 if (photo) { notice(text('photo')); return; }
                 var code = form.getAttribute('action').split('?')[0].split('/').pop();
                 state.me = { id: parseInt(fd.get('team_id'), 10), name: teamName };
-                if (enqueue(code, fd.get('team_id'), { answer: fd.get('answer') || '', team_pin: fd.get('team_pin') || '' })) {
+                if (enqueue(code, fd.get('team_id'), { answer: fd.get('answer') || '', team_pin: fd.get('team_pin') || '', geo: fd.get('geo') || '' })) {
                     notice(text('saved'));
                 }
             });
@@ -182,10 +202,13 @@
             btn.hidden = false;
             btn.textContent = text('save', { team: state.me.name });
             btn.addEventListener('click', function () {
-                if (enqueue(code, state.me.id)) {
-                    btn.hidden = true;
-                    out.textContent = text('saved');
-                }
+                locate(state.geo, function (pos) {
+                    if (state.geo && !pos) { out.textContent = text('geo'); return; }
+                    if (enqueue(code, state.me.id, { geo: pos })) {
+                        btn.hidden = true;
+                        out.textContent = text('saved');
+                    }
+                });
             });
         } else if (isTag) {
             out.textContent = text('noteam');

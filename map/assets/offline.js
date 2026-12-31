@@ -84,7 +84,7 @@
             var wait = items.filter(function (i) { return !i.error; });
             var bad = items.filter(function (i) { return i.error; });
             bar.hidden = !items.length && !done;
-            if (wait.length) bar.appendChild(line('⏳ ' + fa(wait.length) + ' کار روی این گوشی ذخیره شده و با وصل شدن اینترنت فرستاده می‌شود: ' + wait.map(function (i) { return i.label; }).join('، ')));
+            if (wait.length) bar.appendChild(line(fa(wait.length) + ' کار روی این گوشی ذخیره شده و با وصل شدن اینترنت فرستاده می‌شود: ' + wait.map(function (i) { return i.label; }).join('، ')));
             if (wait.some(function (i) { return i.user !== userId; })) bar.appendChild(line('بخشی از این کارها مال کاربر دیگری است و پس از ورود همان کاربر فرستاده می‌شود.'));
             bad.forEach(function (i) {
                 var p = line('✕ ' + i.label + ': ' + i.error + ' ');
@@ -93,7 +93,9 @@
                     store('readwrite', function (s) { return s.put(i); }).then(render).then(sync);
                 }));
                 p.appendChild(button('حذف', function () {
-                    if (confirm('این کار ذخیره‌شده برای همیشه حذف شود؟')) store('readwrite', function (s) { return s.delete(i.n); }).then(render);
+                    window.NfcDialog.confirm('این کار ذخیره‌شده برای همیشه حذف شود؟', true).then(function (yes) {
+                        if (yes) store('readwrite', function (s) { return s.delete(i.n); }).then(render);
+                    });
                 }));
                 bar.appendChild(p);
             });
@@ -152,7 +154,7 @@
         if (act !== 'verify' && act !== 'collect') {
             if (navigator.onLine === false && !act) {
                 ev.preventDefault();
-                alert('این کار به اینترنت نیاز دارد. نصب، عکس، تأیید و جمع‌آوری بدون اینترنت هم ذخیره می‌شوند.');
+                window.NfcDialog.alert('این کار به اینترنت نیاز دارد. نصب، عکس، تأیید و جمع‌آوری بدون اینترنت هم ذخیره می‌شوند.');
             }
             return;
         }
@@ -178,12 +180,12 @@
                 if (btn) btn.disabled = false;
                 var token = form.querySelector('input[name=csrf_token]');
                 if (res.csrf && token) token.value = res.csrf;
-                alert(res.error || 'انجام نشد. دوباره تلاش کنید.');
+                window.NfcDialog.alert(res.error || 'انجام نشد. دوباره تلاش کنید.');
             })
             .catch(function () {
                 form.dataset.sending = '';
                 if (btn) btn.disabled = false;
-                alert('ذخیره روی گوشی هم انجام نشد؛ حافظه گوشی را بررسی کنید.');
+                window.NfcDialog.alert('ذخیره روی گوشی هم انجام نشد؛ حافظه گوشی را بررسی کنید.');
             });
     });
 
@@ -237,7 +239,7 @@
                 };
                 return Promise.all([next(), next(), next()]);
             }).then(function () {
-                st.textContent = failed ? '⚠️ ' + fa(failed) + ' تگ آماده نشد؛ دوباره بزنید.' : '✓ ' + fa(ok) + ' تگ آماده است. حالا بدون اینترنت هم تگ را لمس کنید تا صفحه‌اش باز شود. اگر حالت کار یا محل تگ‌ها عوض شد، دوباره آماده کنید.';
+                st.textContent = failed ? '' + fa(failed) + ' تگ آماده نشد؛ دوباره بزنید.' : '✓ ' + fa(ok) + ' تگ آماده است. حالا بدون اینترنت هم تگ را لمس کنید تا صفحه‌اش باز شود. اگر حالت کار یا محل تگ‌ها عوض شد، دوباره آماده کنید.';
             }).catch(function () {
                 st.textContent = 'آماده‌سازی انجام نشد. اینترنت را بررسی کنید و دوباره بزنید.';
             }).then(function () { prep.disabled = false; });

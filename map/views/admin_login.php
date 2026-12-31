@@ -10,14 +10,14 @@ if (!defined('APP_INIT')) {
 <div class="auth-card-wrapper">
     <div class="card auth-card">
         <div class="card-header text-center">
-            <h2 class="card-title">ورود به پنل مدیریت</h2>
+            <h1 class="card-title">ورود به پنل مدیریت</h1>
             <p class="card-subtitle">سامانه داوری و امتیازدهی تگ‌های رویداد</p>
         </div>
 
         <div class="card-body">
             <?php if (!empty($login_error)): ?>
                 <div class="alert alert-error" role="alert">
-                    <span class="alert-icon">✕</span>
+                    <span class="alert-icon"><?= ic('x') ?></span>
                     <span><?= e($login_error) ?></span>
                 </div>
             <?php endif; ?>
@@ -48,7 +48,7 @@ if (!defined('APP_INIT')) {
             <div class="auth-footer-note text-center mt-3 text-muted">
                 <?php if (!empty($initial_password_pending)): ?>
                     <p class="initial-password-note">
-                        🔑 اولین ورود: نام کاربری <strong>admin</strong> است و رمز اولیه در فایل
+                        <?= ic('key') ?> اولین ورود: نام کاربری <strong>admin</strong> است و رمز اولیه در فایل
                         <code class="dir-ltr">data/initial-password.php</code> روی هاست نوشته شده است (با File Manager هاست بازش کنید).
                         پس از ورود، رمز را عوض می‌کنید و این فایل پاک می‌شود.
                     </p>

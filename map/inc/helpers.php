@@ -132,6 +132,9 @@ function is_ssl() {
  */
 function url($path = '') {
     $base = rtrim(defined('BASE_URL') ? BASE_URL : '', '/');
+    if ($base === '') {
+        $base = trusted_origin();
+    }
     if ($base === '' && !empty($_SERVER['HTTP_HOST'])) {
         $host = preg_replace('/[^A-Za-z0-9.\-:\[\]]/', '', $_SERVER['HTTP_HOST']);
         $base = (is_ssl() ? 'https' : 'http') . '://' . $host;
@@ -259,6 +262,7 @@ function send_security_headers() {
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: no-referrer');
     header('X-Frame-Options: DENY');
+    header('Permissions-Policy: geolocation=(self), microphone=(), payment=(), usb=()');
     // فقط اسکریپت‌های فایل‌های خود سامانه اجرا می‌شوند؛ کد تزریق‌شده در متن صفحه اجرا نمی‌شود
     header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
 }
@@ -360,7 +364,7 @@ function record_rate_limit($pdo, $kind, $key) {
 /**
  * نمایش صفحه پیام کاربرپسند (به جای متن خام die) و توقف اجرا
  */
-function show_message_page($statusCode, $title, $text, $icon = 'ℹ️', $link = null, $linkText = null) {
+function show_message_page($statusCode, $title, $text, $icon = 'info', $link = null, $linkText = null) {
     send_security_headers();
     http_response_code($statusCode);
     if (is_fetch_request()) {
@@ -597,12 +601,15 @@ function ensure_team_pins($pdo, $eventId) {
 }
 
 /**
- * تبدیل ارقام فارسی و عربی به انگلیسی و حذف هر چیز غیر از رقم
+ * تبدیل ارقام فارسی و عربی به انگلیسی (normalize_digits هر چیز غیر از رقم را هم حذف می‌کند)
  */
-function normalize_digits($str) {
+function latin_digits($str) {
     $str = str_replace(['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'], ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], (string)$str);
-    $str = str_replace(['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'], ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], $str);
-    return preg_replace('/\D+/', '', $str);
+    return str_replace(['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'], ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], $str);
+}
+
+function normalize_digits($str) {
+    return preg_replace('/\D+/', '', latin_digits($str));
 }
 
 function team_pass_signature($pdo, $eventId, $team) {
@@ -787,6 +794,11 @@ function get_session_team($eventId) {
     return isset($_SESSION['my_team'][(int)$eventId]) ? (int)$_SESSION['my_team'][(int)$eventId] : 0;
 }
 
+/** آیا همین گوشی (نشست) واقعاً برای این تیم تگی ثبت کرده است؟ انتخاب نام تیم در صفحه شروع کافی نیست. */
+function session_claimed_for($eventId, $teamId) {
+    return isset($_SESSION['claimed_team'][(int)$eventId]) && (int)$_SESSION['claimed_team'][(int)$eventId] === (int)$teamId;
+}
+
 function set_session_team($eventId, $teamId) {
     $_SESSION['my_team'][(int)$eventId] = (int)$teamId;
 }
@@ -855,9 +867,25 @@ function brand_css_vars($palette) {
     foreach (array_values($palette) as $i => $hex) {
         $hex = normalize_hex($hex, default_brand_palette()[$i]);
         $n = $i + 1;
-        $css .= '--brand-' . $n . ':' . $hex . ';--brand-' . $n . '-rgb:' . hexdec(substr($hex, 1, 2)) . ',' . hexdec(substr($hex, 3, 2)) . ',' . hexdec(substr($hex, 5, 2)) . ';';
+        $css .= '--brand-' . $n . ':' . $hex . ';--brand-' . $n . '-rgb:' . hexdec(substr($hex, 1, 2)) . ',' . hexdec(substr($hex, 3, 2)) . ',' . hexdec(substr($hex, 5, 2)) . ';--brand-' . $n . '-dark:' . readable_brand($hex) . ';';
     }
     return $css . '}';
+}
+
+/** همان رنگ، آن‌قدر تیره که با سفید کنتراست دست‌کم ۵ داشته باشد (نسخه مرورگر: readable در admin.js) */
+function readable_brand($hex) {
+    $rgb = [hexdec(substr($hex, 1, 2)), hexdec(substr($hex, 3, 2)), hexdec(substr($hex, 5, 2))];
+    for ($k = 1.0; $k > 0; $k -= 0.02) {
+        $lum = 0;
+        foreach ([0.2126, 0.7152, 0.0722] as $i => $w) {
+            $v = round($rgb[$i] * $k) / 255;
+            $lum += $w * ($v <= 0.03928 ? $v / 12.92 : pow(($v + 0.055) / 1.055, 2.4));
+        }
+        if (1.05 / ($lum + 0.05) >= 5.0) {
+            break;
+        }
+    }
+    return sprintf('#%02x%02x%02x', round($rgb[0] * $k), round($rgb[1] * $k), round($rgb[2] * $k));
 }
 
 /**
@@ -868,7 +896,7 @@ function brand_font_css($event) {
         return '';
     }
     return '@font-face{font-family:EventFont;src:url("' . path_url('/' . $event['font_path']) . '") format("woff2");font-weight:100 900;font-display:swap}'
-        . 'body,button,input,select,h1,h2,h3{font-family:EventFont,Vazirmatn,Tahoma,sans-serif!important}';
+        . ':root,html[lang=fa]{--font:' . (current_lang() === 'fa' ? 'FaDigits,' : '') . 'EventFont,Vazirmatn,Tahoma,sans-serif}';
 }
 
 /** لوگوی رویداد (اگر فایل آن روی سرور باشد) */

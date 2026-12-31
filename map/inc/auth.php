@@ -104,7 +104,7 @@ function current_user($pdo) {
         $cached = null;
         return null;
     }
-    $user = db_one($pdo, 'SELECT id, username, display_name, role, is_active, must_change_password, password_hash FROM admins WHERE id = :id LIMIT 1', ['id' => (int)$_SESSION['admin_id']]);
+    $user = db_one($pdo, 'SELECT id, username, display_name, role, is_active, all_events, must_change_password, password_hash FROM admins WHERE id = :id LIMIT 1', ['id' => (int)$_SESSION['admin_id']]);
 
     // با تغییر یا بازنشانی رمز، نشست‌های باز روی بقیه دستگاه‌ها هم از کار می‌افتند
     $sessionSig = isset($_SESSION['admin_pwd_sig']) ? (string)$_SESSION['admin_pwd_sig'] : '';
@@ -164,7 +164,7 @@ function has_manage_role($me) {
 /**
  * رویدادهایی که کاربر به آن‌ها دسترسی دارد
  *
- * نصابی که به رویداد خاصی محدود نشده باشد مثل قبل همه رویدادها را می‌بیند.
+ * همه رویدادها فقط برای نصابی باز است که مدیر گزینه «همه رویدادها» را برایش روشن کرده باشد.
  *
  * @return array|null فهرست شناسه‌ها، یا null یعنی همه
  */
@@ -177,7 +177,7 @@ function accessible_event_ids($pdo, $me) {
     if (!isset($cache[$uid])) {
         $cache[$uid] = array_map('intval', array_column(db_all($pdo, 'SELECT event_id FROM event_access WHERE user_id = :u', ['u' => $uid]), 'event_id'));
     }
-    return ($me['role'] === 'placer' && !$cache[$uid]) ? null : $cache[$uid];
+    return ($me['role'] === 'placer' && !empty($me['all_events'])) ? null : $cache[$uid];
 }
 
 function can_access_event($pdo, $me, $eventId) {
@@ -273,7 +273,7 @@ function known_device_nonce($pdo, $userId) {
 function admin_login($pdo, $username, $password) {
     $ip = get_client_ip();
     $username = strtolower(trim($username));
-    $admin = db_one($pdo, 'SELECT id, username, display_name, role, is_active, password_hash, must_change_password FROM admins WHERE username = :username LIMIT 1', ['username' => $username]);
+    $admin = db_one($pdo, 'SELECT id, username, display_name, role, is_active, password_hash, must_change_password, totp_secret FROM admins WHERE username = :username LIMIT 1', ['username' => $username]);
 
     // سقف‌ها در ۱۵ دقیقه: [نوع، کلید، حداکثر تلاش ناموفق]
     $nonce = $admin ? known_device_nonce($pdo, (int)$admin['id']) : null;
@@ -305,6 +305,7 @@ function admin_login($pdo, $username, $password) {
         foreach ($limits as $l) {
             record_rate_limit($pdo, $l[0], $l[1]);
         }
+        audit_login($pdo, $admin, 'ورود ناموفق: رمز یا نام کاربری اشتباه بود.');
         return [
             'success' => false,
             'message' => 'نام کاربری یا رمز عبور اشتباه است.',
@@ -327,7 +328,19 @@ function admin_login($pdo, $username, $password) {
         $admin['must_change_password'] = 1;
     }
 
-    // احراز هویت موفق: بازسازی شناسه نشست
+    // تأیید دومرحله‌ای: تا وارد شدن کد دوم، هیچ دسترسی‌ای داده نمی‌شود
+    if (!empty($admin['totp_secret']) && !tfa_reset_by_file($pdo, $admin['id'])) {
+        session_regenerate_id(true);
+        $_SESSION['tfa_pending'] = ['id' => (int)$admin['id'], 'sig' => password_signature($admin['password_hash']), 'at' => time()];
+        return ['success' => true, 'message' => '', 'next' => path_url('/admin/login/code')];
+    }
+    complete_login($pdo, $admin);
+    return ['success' => true, 'message' => 'ورود با موفقیت انجام شد.', 'next' => staff_home_url()];
+}
+
+/** پایان موفق ورود: ساخت نشست، به خاطر سپردن دستگاه و آدرس سایت */
+function complete_login($pdo, $admin) {
+    $nonce = known_device_nonce($pdo, (int)$admin['id']);
     session_regenerate_id(true);
     $_SESSION['admin_logged_in'] = true;
     $_SESSION['admin_id'] = (int)$admin['id'];
@@ -342,11 +355,8 @@ function admin_login($pdo, $username, $password) {
         set_app_cookie('nfc_known', $nonce . '.' . known_device_signature($pdo, (int)$admin['id'], $nonce), time() + 180 * 86400);
     }
     remember_https($pdo);
-
-    return [
-        'success' => true,
-        'message' => 'ورود با موفقیت انجام شد.',
-    ];
+    remember_site_origin($pdo);
+    audit_login($pdo, $admin, 'وارد پنل شد.');
 }
 
 /* ==========================================================================
@@ -399,14 +409,6 @@ function admin_logout() {
  * تغییر رمز عبور ادمین
  */
 function admin_change_password($pdo, $adminId, $currentPassword, $newPassword) {
-    $len = function_exists('mb_strlen') ? mb_strlen($newPassword, 'UTF-8') : strlen($newPassword);
-    if ($len < 8) {
-        return [
-            'success' => false,
-            'message' => 'رمز عبور جدید باید حداقل ۸ کاراکتر باشد.',
-        ];
-    }
-
     // جلوی حدس زدن رمز فعلی از روی یک نشست باز
     if (!check_rate_limit($pdo, 'pwd_change', (int)$adminId, 10, 900)) {
         return [
@@ -429,6 +431,11 @@ function admin_change_password($pdo, $adminId, $currentPassword, $newPassword) {
             'success' => false,
             'message' => 'رمز عبور جدید باید با رمز فعلی و رمز پیش‌فرض متفاوت باشد.',
         ];
+    }
+
+    $problem = password_problem($newPassword, $admin['username']);
+    if ($problem !== null) {
+        return ['success' => false, 'message' => $problem];
     }
 
     $newHash = password_hash($newPassword, PASSWORD_DEFAULT);

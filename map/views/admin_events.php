@@ -14,19 +14,27 @@ $extra_scripts = ['/assets/admin.js'];
         <h1 class="page-title">مدیریت رویدادها</h1>
         <p class="page-subtitle">مشاهده، ایجاد و مدیریت رویدادهای مسابقه</p>
     </div>
-    <?php if ($is_admin): ?><a href="<?= e(path_url('/admin/health')) ?>" class="btn btn-secondary">🩺 بررسی هاست</a><?php endif; ?>
-    <?php if (!empty($can_download_db)): ?>
-        <form method="POST" action="<?= e(path_url('/admin/backup')) ?>">
-            <?= csrf_field() ?>
-            <button type="submit" class="btn btn-outline-secondary" title="همه رویدادها، تیم‌ها، تگ‌ها و ثبت‌ها در یک فایل">💾 دانلود پشتیبان کامل</button>
-        </form>
-    <?php endif; ?>
+    <?php if ($is_admin): ?><a href="<?= e(path_url('/admin/health')) ?>" class="btn btn-secondary"><?= ic('activity') ?> بررسی هاست</a><?php endif; ?>
 </div>
+<?php if ($is_admin): ?>
+<details class="card fold">
+    <summary><?= ic('save') ?> دانلود پشتیبان کامل</summary>
+    <div class="card-body">
+        <p>یک فایل zip شامل <?= $is_mysql ? 'همه عکس‌ها، نقشه‌ها و لوگوها. پایگاه‌داده این نصب MySQL است و باید جداگانه از phpMyAdmin گرفته شود.' : 'پایگاه‌داده، عکس‌ها، نقشه‌ها و لوگوها.' ?> این فایل اطلاعات تیم‌ها و رمز درهم‌شده کاربران را هم دارد؛ برایش رمز بگذارید.</p>
+        <form method="POST" action="<?= e(path_url('/admin/backup')) ?>" class="row-wrap">
+            <?= csrf_field() ?>
+            <input type="password" name="backup_password" class="form-control grow" minlength="8" autocomplete="new-password" placeholder="رمز فایل (اختیاری، حداقل ۸ کاراکتر)" aria-label="رمز فایل پشتیبان">
+            <button type="submit" class="btn btn-primary">دانلود</button>
+        </form>
+        <p class="small-note text-muted mt-2 mb-0">فایل رمزدار با 7-Zip یا WinRAR باز می‌شود. اگر رمز را فراموش کنید، راهی برای باز کردن فایل نیست.</p>
+    </div>
+</details>
+<?php endif; ?>
 
 <!-- اگر وب‌سرور پوشه data را نبندد (مثلاً nginx بدون تنظیم)، مدیر باخبر می‌شود -->
 <div id="dataExposedWarning" class="alert alert-error" role="alert" data-probe="<?= e(path_url('/data/.htaccess')) ?>" hidden>
     <div class="alert-content">
-        <span class="alert-icon">✕</span>
+        <span class="alert-icon"><?= ic('x') ?></span>
         <span>خطر امنیتی: پوشه <code class="dir-ltr">data</code> روی این سرور از وب قابل دانلود است و هر کسی می‌تواند پایگاه‌داده را بگیرد. تنظیم مربوط به nginx را از فایل README (بخش «سرور nginx») اعمال کنید.</span>
     </div>
 </div>
@@ -43,7 +51,7 @@ $extra_scripts = ['/assets/admin.js'];
             <?php endif; ?>
             <?php if (empty($events)): ?>
                 <div class="empty-state p-4 text-center">
-                    <p class="text-muted">هنوز هیچ رویدادی ایجاد نشده است. از فرم روبرو برای ساخت اولین رویداد استفاده کنید.</p>
+                    <p class="text-muted">هنوز هیچ رویدادی ایجاد نشده است. از فرم همین صفحه برای ساخت اولین رویداد استفاده کنید.</p>
                 </div>
             <?php else: ?>
                 <div class="table-responsive">
@@ -168,14 +176,14 @@ $extra_scripts = ['/assets/admin.js'];
 
                 <div class="form-group">
                     <label class="custom-control-label">
-                        <input type="checkbox" name="require_team_pin" value="1" class="custom-checkbox">
+                        <input type="checkbox" name="require_team_pin" value="1" checked class="custom-checkbox">
                         رمز تیم لازم باشد
                     </label>
                     <small class="form-text text-muted d-block">برای هر تیم یک رمز ۶ رقمی ساخته می‌شود و هر گوشی فقط اولین بار آن را وارد می‌کند. مطمئن‌ترین راه جلوگیری از ثبت به نام تیم‌های دیگر است.</small>
                 </div>
 
                 <div class="form-actions mt-4">
-                    <button type="submit" class="btn btn-success btn-block btn-lg">
+                    <button type="submit" class="btn btn-primary btn-block btn-lg">
                         ایجاد رویداد
                     </button>
                 </div>
@@ -194,7 +202,7 @@ $extra_scripts = ['/assets/admin.js'];
 <?php endif; ?>
 
 <!-- پنجره تایید حذف رویداد با تایپ نام -->
-<div id="deleteEventModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true">
+<div id="deleteEventModal" class="modal-backdrop" role="dialog" aria-modal="true">
     <div class="modal-box">
         <div class="modal-header">
             <h3 class="modal-title text-danger">تأیید حذف رویداد</h3>
@@ -206,7 +214,7 @@ $extra_scripts = ['/assets/admin.js'];
                     آیا از حذف کامل رویداد <strong id="deleteEventTargetName" class="text-danger"></strong> اطمینان دارید؟
                 </p>
                 <p class="text-danger small">
-                    ⚠️ هشدار: با حذف رویداد، تمام تگ‌ها، تیم‌ها، رنگ‌ها و امتیازات ثبت‌شده به طور برگشت‌ناپذیر پاک خواهند شد.
+                    <?= ic('warn') ?> هشدار: با حذف رویداد، تمام تگ‌ها، تیم‌ها، رنگ‌ها و امتیازات ثبت‌شده به طور برگشت‌ناپذیر پاک خواهند شد.
                 </p>
                 <div class="form-group mt-3">
                     <label for="confirmDeleteNameInput" class="form-label">

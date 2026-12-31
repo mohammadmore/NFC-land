@@ -12,11 +12,12 @@ $E = path_url('/admin/events/' . (int)$event['id']);
 ?>
 <div class="event-mgmt-header">
     <div class="breadcrumb"><a href="<?= e($E) ?>"><?= e($event['name']) ?></a> <span class="separator">/</span> <span class="current">روز مسابقه</span></div>
-    <h1 class="page-title">روز مسابقه</h1>
+    <h1 class="page-title"><?= e($event['name']) ?></h1>
 </div>
+<?php $nav_here = 'live'; include __DIR__ . '/partials_event_nav.php'; ?>
 <div class="live-actions">
     <?php if ($phase !== 'running'): ?>
-        <form method="POST" action="<?= e($E . '/time/start') ?>" data-confirm="مسابقه از همین حالا شروع شود و تگ‌ها امتیاز بدهند؟"><?= csrf_field() ?><button type="submit" class="btn btn-success btn-lg">شروع مسابقه</button></form>
+        <form method="POST" action="<?= e($E . '/time/start') ?>" data-confirm="مسابقه از همین حالا شروع شود و تگ‌ها امتیاز بدهند؟"><?= csrf_field() ?><button type="submit" class="btn btn-primary btn-lg">شروع مسابقه</button></form>
     <?php else: ?>
         <form method="POST" action="<?= e($E . '/time/end') ?>" data-confirm="مسابقه همین حالا تمام شود؟ تگ‌ها دیگر امتیاز نمی‌دهند."><?= csrf_field() ?><button type="submit" class="btn btn-danger btn-lg">پایان مسابقه</button></form>
         <form method="POST" action="<?= e($E . '/time/extend') ?>"><?= csrf_field() ?><button type="submit" class="btn btn-secondary btn-lg"><?= empty($event['ends_at']) ? 'پایان در ۱۰ دقیقه دیگر' : '۱۰ دقیقه تمدید' ?></button></form>
@@ -26,11 +27,9 @@ $E = path_url('/admin/events/' . (int)$event['id']);
     <?php endif; ?>
 </div>
 
-<div id="livePart" data-src="<?= e($E . '/live?part=1') ?>"><?php include __DIR__ . '/live_part.php'; ?></div>
-
-<div class="dashboard-grid mt-4">
-    <div class="card">
-        <div class="card-header"><h2 class="card-title">امتیاز اضافه یا جریمه</h2></div>
+<div class="fold-pair">
+    <details class="card fold">
+        <summary>امتیاز اضافه یا جریمه</summary>
         <div class="card-body">
             <form method="POST" action="<?= e($E . '/adjust/create') ?>">
                 <?= csrf_field() ?>
@@ -45,9 +44,9 @@ $E = path_url('/admin/events/' . (int)$event['id']);
                 <button type="submit" class="btn btn-primary btn-block">ثبت امتیاز داور</button>
             </form>
         </div>
-    </div>
-    <div class="card">
-        <div class="card-header"><h2 class="card-title">ثبت دستی تگ برای تیم</h2></div>
+    </details>
+    <details class="card fold">
+        <summary>ثبت دستی تگ برای تیم</summary>
         <div class="card-body">
             <p class="text-muted">وقتی گوشی تیم خراب است یا تگ خوانده نمی‌شود. رتبه بعدیِ همان تگ به تیم داده می‌شود.</p>
             <form method="POST" action="<?= e($E . '/claims/manual') ?>" data-confirm="این تگ برای این تیم ثبت شود؟">
@@ -61,8 +60,10 @@ $E = path_url('/admin/events/' . (int)$event['id']);
                 <button type="submit" class="btn btn-primary btn-block">ثبت دستی</button>
             </form>
         </div>
-    </div>
+    </details>
 </div>
+<div id="livePart" data-src="<?= e($E . '/live?part=1') ?>"><?php include __DIR__ . '/live_part.php'; ?></div>
+
 <?php if ($adjustments): ?>
 <div class="card mt-4"><div class="card-header"><h2 class="card-title">امتیازهای داور</h2></div><div class="card-body p-0"><div class="table-responsive"><table class="table">
     <thead><tr><th>تیم</th><th>امتیاز</th><th>دلیل</th><th>ثبت‌کننده</th><th></th></tr></thead><tbody>

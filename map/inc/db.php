@@ -11,10 +11,47 @@ if (!defined('APP_INIT')) {
  * نسخه ساختار پایگاه‌داده. با هر تغییر در جدول‌ها، ستون‌ها یا ایندکس‌ها یک واحد افزایش یابد
  * تا مهاجرت خودکار فقط یک بار (و نه در هر درخواست) اجرا شود.
  */
-define('DB_SCHEMA_VERSION', 3);
+define('DB_SCHEMA_VERSION', 4);
 
 function sqlite_path() {
-    return defined('DB_PATH') ? DB_PATH : (__DIR__ . '/../data/database.sqlite');
+    static $path = null;
+    if ($path !== null) {
+        return $path;
+    }
+    $default = __DIR__ . '/../data/database.sqlite';
+    $path = defined('DB_PATH') ? DB_PATH : $default;
+    // نصب‌های قبلی یا مسیری که صاحب هاست خودش تعیین کرده است
+    if ($path !== $default || is_file($path)) {
+        return $path;
+    }
+    // نصب تازه: نام فایل تصادفی است تا اگر وب‌سرور (مثل nginx) پوشه data را نبندد، کسی نتواند آن را حدس بزند و دانلود کند
+    $dir = dirname($path);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0755, true);
+    }
+    $marker = $dir . '/db-name.php';
+    $read = function () use ($marker) {
+        return is_file($marker) && preg_match('/database-[0-9a-f]{32}\.sqlite/', (string)file_get_contents($marker), $m) ? $m[0] : '';
+    };
+    $name = $read();
+    if ($name === '' && ($fh = @fopen($dir . '/.schema.lock', 'c'))) {
+        flock($fh, LOCK_EX);
+        $name = $read();
+        // اگر فقط فایل نشانه گم شده باشد، پایگاه‌داده موجود پیدا می‌شود و دیتابیس خالی تازه ساخته نمی‌شود
+        if ($name === '') {
+            $found = glob($dir . '/database-*.sqlite') ?: [];
+            $name = $found ? basename($found[0]) : 'database-' . bin2hex(random_bytes(16)) . '.sqlite';
+            if (@file_put_contents($marker, "<?php exit; ?>\n" . $name . "\n") === false) {
+                $name = '';
+            }
+        }
+        flock($fh, LOCK_UN);
+        fclose($fh);
+    }
+    if ($name !== '') {
+        $path = $dir . '/' . $name;
+    }
+    return $path;
 }
 
 /**
@@ -62,7 +99,7 @@ function get_db() {
             setup_problem_page('برنامه نمی‌تواند اطلاعات را ذخیره کند', [
                 'در File Manager هاست، داخل پوشه برنامه، روی پوشه <code>data</code> راست‌کلیک و <b>Change Permissions</b> را انتخاب کنید.',
                 'عدد <code>755</code> را بگذارید و ذخیره کنید. اگر درست نشد، <code>775</code> را امتحان کنید.',
-                'اگر داخل <code>data</code> فایلی به نام <code>database.sqlite</code> هست، برای آن عدد <code>644</code> بگذارید و هرگز پاکش نکنید.',
+                'اگر داخل <code>data</code> فایلی هست که نامش با <code>database</code> شروع و به <code>.sqlite</code> ختم می‌شود، برای آن عدد <code>644</code> بگذارید و هرگز پاکش نکنید.',
             ]);
         }
     } else {
@@ -677,6 +714,10 @@ function upgrade_database_schema($pdo, $driver) {
                 // شکل بازی
                 'ordered_route' => 'TINYINT NOT NULL DEFAULT 0',
                 'late_points' => 'INT NOT NULL DEFAULT 0',
+                // بررسی حضور در محل (شعاع صفر = خاموش)
+                'geo_lat' => 'DECIMAL(9,6) NULL',
+                'geo_lng' => 'DECIMAL(9,6) NULL',
+                'geo_radius' => 'INT NOT NULL DEFAULT 0',
                 // مشتری، الگو و تأیید طرح
                 'client_name' => 'VARCHAR(100) NULL',
                 'is_template' => 'TINYINT NOT NULL DEFAULT 0',
@@ -719,6 +760,10 @@ function upgrade_database_schema($pdo, $driver) {
                 'role' => "VARCHAR(20) NOT NULL DEFAULT 'admin'",
                 'display_name' => 'VARCHAR(100) NULL',
                 'is_active' => 'TINYINT NOT NULL DEFAULT 1',
+                'all_events' => 'TINYINT NOT NULL DEFAULT 0',
+                'totp_secret' => 'VARCHAR(64) NULL',
+                'totp_last' => 'INT NOT NULL DEFAULT 0',
+                'totp_recovery' => 'TEXT NULL',
             ],
         ];
         foreach ($migrations as $table => $columns) {
@@ -740,6 +785,12 @@ function upgrade_database_schema($pdo, $driver) {
         }
 
         create_feature_tables($pdo, $driver);
+
+        // نصاب‌های قبلی که بدون انتخاب رویداد به همه دسترسی داشتند، یک بار با گزینه صریح «همه رویدادها» حفظ می‌شوند
+        if (db_val($pdo, "SELECT value FROM app_meta WHERE name = 'placer_scope'") === null) {
+            $pdo->exec("UPDATE admins SET all_events = 1 WHERE role = 'placer' AND id NOT IN (SELECT user_id FROM event_access)");
+            app_meta_set($pdo, 'placer_scope', '1');
+        }
 
         // ایندکس‌های کوئری‌های پرتکرار (در MySQL ستون‌های کلید خارجی خودشان ایندکس دارند)
         $indexes = [
@@ -804,8 +855,8 @@ function upgrade_database_schema($pdo, $driver) {
         if ($freshInstall && $eventCount === 0) {
             $nowUtc = gmdate('Y-m-d H:i:s');
             $insEv = $pdo->prepare('
-                INSERT INTO events (name, positions_count, show_result_to_scanner, is_active, lock_device_team, created_at)
-                VALUES (:name, :pos, :show_res, :active, 1, :created)
+                INSERT INTO events (name, positions_count, show_result_to_scanner, is_active, lock_device_team, require_team_pin, created_at)
+                VALUES (:name, :pos, :show_res, :active, 1, 1, :created)
             ');
             $insEv->execute([
                 'name' => 'مسابقه رویداد NFC (پیش‌فرض)',
@@ -856,6 +907,7 @@ function upgrade_database_schema($pdo, $driver) {
             foreach ($teamsList as $tName) {
                 $insTm->execute(['eid' => $eventId, 'name' => $tName]);
             }
+            ensure_team_pins($pdo, $eventId);
 
             // افزودن ۳ تگ آماده با کدهای تصادفی ۲۲ کاراکتری
             $insTag = $pdo->prepare('INSERT INTO tags (event_id, name, color_id, code, created_at) VALUES (:eid, :name, :cid, :code, :created)');

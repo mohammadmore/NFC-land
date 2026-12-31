@@ -9,7 +9,7 @@ if (!defined('APP_INIT')) {
 
 <div class="error-container text-center">
     <div class="error-card">
-        <div class="error-icon">🔍</div>
+        <div class="error-icon"><?= ic('search') ?></div>
         <h1 class="error-title">صفحه پیدا نشد (۴۰۴)</h1>
         <p class="error-desc text-muted">
             آدرس مورد نظر شما در سامانه وجود ندارد یا کد تگ معتبر نمی‌باشد.

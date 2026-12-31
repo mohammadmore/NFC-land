@@ -25,19 +25,19 @@ $extra_scripts = ['/assets/offline.js'];
                     <?= csrf_field() ?>
                     <input type="hidden" name="mode" value="<?= e($mk) ?>">
                     <button type="submit" class="field-mode-btn<?= $mode === $mk ? ' is-active' : '' ?>" aria-pressed="<?= $mode === $mk ? 'true' : 'false' ?>">
-                        <span class="field-mode-icon"><?= $mv['icon'] ?></span>
+                        <span class="field-mode-icon"><?= ic($mv['icon']) ?></span>
                         <span><?= e($mv['label']) ?></span>
                     </button>
                 </form>
             <?php endforeach; ?>
         </div>
-        <p class="text-muted mt-3 mb-0" style="font-size: 0.9rem;">
+        <p class="text-muted mt-3 mb-0 small-note">
             <?php if ($mode === 'install'): ?>
-                📍 <strong>نصب:</strong> تگ را در جای خود بگذارید، لمسش کنید، طبقه و بخش را انتخاب کنید، دو عکس (نزدیک و باز) بگیرید و «ثبت نصب» را بزنید.
+                <?= ic('pin') ?> <strong>نصب:</strong> تگ را در جای خود بگذارید، لمسش کنید، طبقه و بخش را انتخاب کنید، دو عکس (نزدیک و باز) بگیرید و «ثبت نصب» را بزنید.
             <?php elseif ($mode === 'verify'): ?>
-                ✔️ <strong>تأیید:</strong> قبل از شروع مسابقه همه تگ‌ها را یک دور لمس کنید و «تأیید» را بزنید تا مطمئن شوید سالم و در جای خود هستند.
+                <?= ic('check') ?> <strong>تأیید:</strong> قبل از شروع مسابقه همه تگ‌ها را یک دور لمس کنید و «تأیید» را بزنید تا مطمئن شوید سالم و در جای خود هستند.
             <?php else: ?>
-                📦 <strong>جمع‌آوری:</strong> پس از مسابقه هر تگ را لمس کرده، «جمع‌آوری شد» را بزنید و تگ را بردارید.
+                <?= ic('box') ?> <strong>جمع‌آوری:</strong> پس از مسابقه هر تگ را لمس کرده، «جمع‌آوری شد» را بزنید و تگ را بردارید.
             <?php endif; ?>
         </p>
     </div>
@@ -62,7 +62,7 @@ $extra_scripts = ['/assets/offline.js'];
                         <?php foreach ($events as $ev): ?>
                             <tr>
                                 <td class="font-bold">
-                                    <a href="<?= e(path_url('/admin/field/event/' . (int)$ev['id'])) ?>">🗺️ <?= e($ev['name']) ?></a>
+                                    <a href="<?= e(path_url('/admin/field/event/' . (int)$ev['id'])) ?>"><?= ic('map') ?> <?= e($ev['name']) ?></a>
                                     <?php if ((int)$ev['is_active'] === 1): ?><span class="badge badge-success">فعال</span><?php endif; ?>
                                 </td>
                                 <td><?= $ev['venue_name'] ? e($ev['venue_name']) : '<span class="text-danger">تعیین نشده</span>' ?></td>

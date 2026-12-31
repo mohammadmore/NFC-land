@@ -275,7 +275,8 @@ function duplicate_event($pdo, $sourceEventId, $newName = null, $withTeams = tru
         ]);
         $newEventId = (int)$pdo->lastInsertId();
         // زمان، تأیید مشتری و وضعیت الگو عمداً کپی نمی‌شوند
-        db_run($pdo, 'UPDATE events SET start_token = :st, board_token = :bt, intro_text = :i, messages_text = :m, footer_text = :f, show_credit = :sc, multi_lang = :ml, ordered_route = :o, late_points = :lp, client_name = :cn WHERE id = :id', [
+        db_run($pdo, 'UPDATE events SET start_token = :st, board_token = :bt, intro_text = :i, messages_text = :m, footer_text = :f, show_credit = :sc, multi_lang = :ml, ordered_route = :o, late_points = :lp, client_name = :cn, geo_lat = :ga, geo_lng = :gb, geo_radius = :gr WHERE id = :id', [
+            'ga' => $srcEvent['geo_lat'], 'gb' => $srcEvent['geo_lng'], 'gr' => (int)$srcEvent['geo_radius'],
             'st' => generate_board_token(), 'bt' => generate_board_token(), 'i' => $srcEvent['intro_text'], 'm' => $srcEvent['messages_text'], 'f' => $srcEvent['footer_text'],
             'sc' => (int)$srcEvent['show_credit'], 'ml' => (int)$srcEvent['multi_lang'], 'o' => (int)$srcEvent['ordered_route'], 'lp' => (int)$srcEvent['late_points'],
             'cn' => $srcEvent['client_name'], 'id' => $newEventId,
@@ -449,8 +450,13 @@ function get_public_leaderboard($pdo, $eventId) {
  * مدال سه رتبه اول (فقط برای تیم‌هایی که امتیاز گرفته‌اند)
  */
 function leaderboard_medal($rank, $points) {
-    $medals = [1 => '🥇', 2 => '🥈', 3 => '🥉'];
-    return ((int)$points > 0 && isset($medals[(int)$rank])) ? $medals[(int)$rank] : '';
+    return ((int)$points > 0 && (int)$rank <= 3) ? (int)$rank : 0;
+}
+
+/** شماره رتبه؛ سه رتبه اول با نشان طلایی، نقره‌ای و برنزی */
+function rank_badge($rank, $points, $text) {
+    $m = leaderboard_medal($rank, $points);
+    return '<span class="rank' . ($m ? ' rank-' . $m : '') . '">' . e($text) . '</span>';
 }
 
 /* ==========================================================================
@@ -582,29 +588,85 @@ function restore_event_claims($pdo, $eventId, $backupId, $userId) {
 }
 
 /**
- * دانلود نسخه کامل پایگاه‌داده SQLite (برای بازگردانی، فایل جایگزین data/database.sqlite می‌شود)
+ * دانلود پشتیبان کامل: پایگاه‌داده (SQLite) و همه عکس‌ها، نقشه‌ها، لوگوها و فونت‌ها در یک فایل zip.
+ * اگر رمز داده شود، همه فایل‌ها با AES-256 رمزگذاری می‌شوند.
  */
-function download_database_backup($pdo) {
-    if (db_is_mysql($pdo)) {
-        flash_set('info', 'پایگاه‌داده این نصب MySQL است؛ برای نسخه پشتیبان از phpMyAdmin (بخش Export) استفاده کنید.', 'info');
-        redirect_to(path_url('/admin/events'));
+function download_full_backup($pdo, $password) {
+    $back = path_url('/admin/events');
+    $sqlite = !db_is_mysql($pdo);
+    $fail = function ($msg) use ($back) {
+        flash_set('error', $msg, 'error');
+        redirect_to($back);
+    };
+    if (!class_exists('ZipArchive')) {
+        $fail('افزونه zip روی PHP هاست خاموش است و پشتیبان ساخته نشد. آن را در Select PHP Version، زبانه Extensions، روشن کنید.');
     }
-    $tmp = dirname(sqlite_path()) . '/backup_' . bin2hex(random_bytes(8)) . '.sqlite';
-    // کپی سازگار از پایگاه‌داده در حال کار (بدون نیاز به توقف مسابقه)
-    register_shutdown_function(function () use ($tmp) {
-        if (is_file($tmp)) {
-            @unlink($tmp);
+    if ($password !== '' && ((function_exists('mb_strlen') ? mb_strlen($password, 'UTF-8') : strlen($password)) < 8)) {
+        $fail('رمز فایل پشتیبان باید حداقل ۸ کاراکتر باشد.');
+    }
+    if ($password !== '' && !defined('ZipArchive::EM_AES_256')) {
+        $fail('این هاست رمزگذاری فایل zip را پشتیبانی نمی‌کند. پشتیبان بدون رمز بگیرید و فایل را جای امنی نگه دارید.');
+    }
+    @set_time_limit(0);
+    $root = dirname(__DIR__);
+    $tmpBase = $root . '/data/backup_' . bin2hex(random_bytes(12));
+    register_shutdown_function(function () use ($tmpBase) {
+        foreach (glob($tmpBase . '*') ?: [] as $f) {
+            @unlink($f);
         }
     });
-    $pdo->exec('VACUUM INTO ' . $pdo->quote($tmp));
-    @chmod($tmp, 0600);
-    header('Content-Type: application/octet-stream');
-    header('Content-Disposition: attachment; filename="nfc-backup-' . gmdate('Ymd-His') . '.sqlite"');
-    header('Content-Length: ' . filesize($tmp));
+    $zip = new ZipArchive();
+    if ($zip->open($tmpBase . '.zip', ZipArchive::CREATE) !== true) {
+        $fail('فایل پشتیبان ساخته نشد؛ فضای خالی هاست را بررسی کنید.');
+    }
+    $files = [];
+    if ($sqlite) {
+        // کپی سازگار از پایگاه‌داده در حال کار (بدون نیاز به توقف مسابقه)
+        $pdo->exec('VACUUM INTO ' . $pdo->quote($tmpBase . '.sqlite'));
+        @chmod($tmpBase . '.sqlite', 0600);
+        $files['data/' . basename(sqlite_path())] = $tmpBase . '.sqlite';
+        if (is_file($root . '/data/db-name.php')) {
+            $files['data/db-name.php'] = $root . '/data/db-name.php';
+        }
+    }
+    foreach (['data/photos', 'data/plans', 'data/claim_photos', 'assets/uploads'] as $dir) {
+        foreach (glob($root . '/' . $dir . '/*') ?: [] as $f) {
+            if (is_file($f)) {
+                $files[$dir . '/' . basename($f)] = $f;
+            }
+        }
+    }
+    foreach ($files as $name => $path) {
+        $zip->addFile($path, $name);
+        // عکس‌ها از قبل فشرده‌اند
+        if (substr($name, -7) !== '.sqlite') {
+            $zip->setCompressionName($name, ZipArchive::CM_STORE);
+        }
+        if ($password !== '' && !$zip->setEncryptionName($name, ZipArchive::EM_AES_256, $password)) {
+            $zip->unchangeAll();
+            $fail('رمزگذاری پشتیبان روی این هاست انجام نشد و فایلی ساخته نشد.');
+        }
+    }
+    $zip->addFromString('README.txt', "پشتیبان کامل سامانه امتیازدهی NFC\r\n\r\n"
+        . "بازگردانی: محتوای این فایل را روی پوشه برنامه در هاست باز کنید تا پوشه‌های data و assets/uploads جایگزین شوند.\r\n"
+        . ($sqlite ? "پیش از آن، فایل‌های ‎-wal و ‎-shm کنار پایگاه‌داده قبلی را پاک کنید.\r\n" : "پایگاه‌داده این نصب MySQL است و داخل این فایل نیست؛ آن را جداگانه از phpMyAdmin (بخش Export) بگیرید.\r\n"));
+    if (!$zip->close() || !is_file($tmpBase . '.zip')) {
+        $fail('فایل پشتیبان کامل نشد؛ فضای خالی هاست را بررسی کنید.');
+    }
+    @chmod($tmpBase . '.zip', 0600);
+    audit_add($pdo, 'پشتیبان کامل دانلود کرد' . ($password !== '' ? ' (با رمز).' : ' (بدون رمز).'));
+    session_write_close();
+    header('Content-Type: application/zip');
+    header('Content-Disposition: attachment; filename="nfc-backup-' . gmdate('Ymd-His') . '.zip"');
+    header('Content-Length: ' . filesize($tmpBase . '.zip'));
     while (ob_get_level() > 0) {
         ob_end_clean();
     }
-    readfile($tmp);
+    // فایل پیش از ارسال از پوشه پاک می‌شود و فقط از روی همین دسته باز خوانده می‌شود؛ قطع دانلود چیزی روی هاست جا نمی‌گذارد
+    $fh = fopen($tmpBase . '.zip', 'rb');
+    @unlink($tmpBase . '.zip');
+    @unlink($tmpBase . '.sqlite');
+    fpassthru($fh);
     exit;
 }
 

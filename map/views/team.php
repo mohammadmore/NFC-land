@@ -32,10 +32,14 @@ $all = $found_count + $left_count;
                 <?php endif; ?>
             </div>
             <div class="scan-card-body">
+                <?php if (!$verified): ?>
+                    <p class="play-sub"><?= e(t('امتیاز و تگ‌های پیداشده تیم، پس از اولین ثبت با همین گوشی نمایش داده می‌شود.')) ?></p>
+                <?php else: ?>
                 <div class="team-progress">
                     <p><?= e($left_count === 0 && $all > 0 ? t('همه تگ‌ها را پیدا کردید!') : t('{f} تگ پیدا شده، {l} تگ مانده', ['f' => num_l($found_count), 'l' => num_l($left_count)])) ?></p>
                     <progress max="<?= max(1, $all) ?>" value="<?= (int)$found_count ?>"></progress>
                 </div>
+                <?php endif; ?>
 
                 <?php if ($hints && $phase === 'running'): ?>
                     <section class="play-section">
@@ -44,6 +48,7 @@ $all = $found_count + $left_count;
                     </section>
                 <?php endif; ?>
 
+                <?php if ($verified): ?>
                 <section class="play-section">
                     <h2><?= e(t('تگ‌هایی که پیدا کرده‌اید')) ?></h2>
                     <?php if (!$claims && !$late): ?>
@@ -67,6 +72,7 @@ $all = $found_count + $left_count;
                         </ul>
                     <?php endif; ?>
                 </section>
+                <?php endif; ?>
 
                 <?php if ($show_result && $adjustments): ?>
                     <section class="play-section">
@@ -81,7 +87,7 @@ $all = $found_count + $left_count;
 
                 <a href="<?= e(start_url($event)) ?>" class="btn btn-glass-secondary btn-block"><?= e(t('راهنما و قوانین مسابقه')) ?></a>
                 <?php if ((int)$event['public_board'] === 1 && !empty($event['board_token'])): ?>
-                    <a href="<?= e(path_url('/board/' . $event['board_token'])) ?>" class="btn btn-glass-secondary btn-block mt-2">🏆 <?= e(t('مشاهده جدول رده‌بندی زنده')) ?></a>
+                    <a href="<?= e(path_url('/board/' . $event['board_token'])) ?>" class="btn btn-glass-secondary btn-block mt-2"><?= ic('trophy') ?> <?= e(t('مشاهده جدول رده‌بندی زنده')) ?></a>
                 <?php endif; ?>
             </div>
         </div>

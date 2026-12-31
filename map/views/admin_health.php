@@ -7,7 +7,7 @@ if (!defined('APP_INIT')) {
 }
 $active_nav = 'events';
 $extra_scripts = ['/assets/admin.js'];
-$marks = ['ok' => ['badge-success', '✓ درست'], 'warn' => ['badge-secondary', '⚠ توجه'], 'bad' => ['badge-danger', '✕ مشکل']];
+$marks = ['ok' => ['badge-success', '✓ درست'], 'warn' => ['badge-secondary', 'توجه'], 'bad' => ['badge-danger', '✕ مشکل']];
 $count = ['ok' => 0, 'warn' => 0, 'bad' => 0];
 foreach ($health as $h) {
     $count[$h['state']]++;
@@ -21,7 +21,7 @@ foreach ($health as $h) {
     <a href="<?= e(path_url('/admin/events')) ?>" class="btn btn-secondary">بازگشت به رویدادها</a>
 </div>
 <div id="dataExposedWarning" class="alert alert-error" role="alert" data-probe="<?= e(path_url('/data/.htaccess')) ?>" hidden>
-    <div class="alert-content"><span class="alert-icon">✕</span><span>خطر امنیتی: پوشه <code class="dir-ltr">data</code> از وب قابل دانلود است. این متن را برای پشتیبانی هاست بفرستید: «لطفاً دسترسی وب به پوشه‌های data و inc و views داخل برنامه را ببندید.»</span></div>
+    <div class="alert-content"><span class="alert-icon"><?= ic('x') ?></span><span>خطر امنیتی: پوشه <code class="dir-ltr">data</code> از وب قابل دانلود است. این متن را برای پشتیبانی هاست بفرستید: «لطفاً دسترسی وب به پوشه‌های data و inc و views داخل برنامه را ببندید.»</span></div>
 </div>
 <div class="card">
     <div class="card-body">

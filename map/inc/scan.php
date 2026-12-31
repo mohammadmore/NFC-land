@@ -57,7 +57,10 @@ function handle_scan_request($pdo, $code) {
             e.font_path,
             e.multi_lang,
             e.ordered_route,
-            e.late_points
+            e.late_points,
+            e.geo_lat,
+            e.geo_lng,
+            e.geo_radius
         FROM tags t
         INNER JOIN events e ON e.id = t.event_id
         LEFT JOIN colors c ON c.id = t.color_id
@@ -246,7 +249,7 @@ function reject_invalid_code($pdo) {
     $ip = get_client_ip();
     if (!check_rate_limit($pdo, 'invalid_scan', $ip, 60, 600)) {
         header('Retry-After: 600');
-        show_message_page(429, 'درخواست‌های بیش از حد', 'این کد تگ معتبر نیست و تعداد کدهای نامعتبر از این شبکه زیاد بوده است. اگر تگ مسابقه را لمس کرده‌اید، دوباره آن را اسکن کنید.', '⏱️');
+        show_message_page(429, 'درخواست‌های بیش از حد', 'این کد تگ معتبر نیست و تعداد کدهای نامعتبر از این شبکه زیاد بوده است. اگر تگ مسابقه را لمس کرده‌اید، دوباره آن را اسکن کنید.', 'clock');
     }
     record_rate_limit($pdo, 'invalid_scan', $ip);
     show_404();
@@ -313,7 +316,7 @@ function handle_claim_submission($pdo, $tag) {
         if (empty($_COOKIE[session_name()])) {
             show_message_page(403, 'ثبت انجام نشد: کوکی مرورگر بسته است',
                 'برای ثبت تگ، کوکی‌های مرورگر باید فعال باشند. کوکی را در تنظیمات مرورگر روشن کنید یا تگ را با مرورگر دیگری باز کنید (نه حالت ناشناس) و دوباره ثبت کنید.',
-                '🍪', scan_self_url($code), 'باز کردن دوباره صفحه تگ');
+                'info', scan_self_url($code), 'باز کردن دوباره صفحه تگ');
         }
         // فرم منقضی‌شده (باز ماندن طولانی صفحه): بازگشت به صفحه تگ با پیام قابل فهم به جای صفحه خطا
         scan_finish($code, 'warning', t('صفحه مدت زیادی باز مانده بود و ثبت انجام نشد. لطفاً دوباره تیم خود را انتخاب و ثبت کنید.'), ['retry' => true]);
@@ -363,6 +366,12 @@ function handle_claim_submission($pdo, $tag) {
         }
     }
 
+    // حضور در محل (اگر برای رویداد روشن باشد)
+    $geoError = geo_problem($tag, isset($_POST['geo']) ? $_POST['geo'] : '');
+    if ($geoError !== null) {
+        scan_finish($code, 'error', $geoError);
+    }
+
     // قفل گوشی روی تیم: شناسه دستگاه باید از قبل (هنگام باز شدن صفحه اسکن) در کوکی تنظیم شده باشد
     $deviceLockOn = ((int)$tag['lock_device_team'] === 1);
     $deviceId = null;
@@ -391,7 +400,16 @@ function handle_claim_submission($pdo, $tag) {
 
     // مأموریت عکس
     $photoFile = null;
-    if (!empty($tag['photo_task'])) {
+    // ثبتی که قطعاً امتیاز نمی‌گیرد عکس لازم ندارد؛ پردازش بی‌دلیل عکس هاست را کند می‌کند
+    $already = db_val($pdo, 'SELECT id FROM claims WHERE tag_id = :t AND team_id = :m', ['t' => $tagId, 'm' => $teamId]) !== null;
+    $slotsLeft = (int)db_val($pdo, 'SELECT COUNT(*) FROM claims WHERE tag_id = :t', ['t' => $tagId]) < $positionsCount;
+    if (!empty($tag['photo_task']) && !$already && $slotsLeft) {
+        foreach ([['photo_team', $ip . '|' . $teamId . '|' . $tagId, 6], ['photo_ip', $ip . '|' . $eventId, 600]] as $l) {
+            if (!check_rate_limit($pdo, $l[0], $l[1], $l[2], 600)) {
+                scan_finish($code, 'error', t('تعداد ثبت‌های این گوشی در چند دقیقه اخیر بیش از حد مجاز است. لطفاً کمی صبر کنید.'), ['retry' => true]);
+            }
+            record_rate_limit($pdo, $l[0], $l[1]);
+        }
         $base = 'e' . $eventId . '_' . bin2hex(random_bytes(8));
         $res = store_clean_image(isset($_FILES['photo']) ? $_FILES['photo'] : null, claim_photos_dir() . '/' . $base, t('عکس مأموریت'), 15, 1600);
         if (!$res['ok']) {
@@ -477,6 +495,7 @@ function handle_claim_submission($pdo, $tag) {
             // عکس فقط همراه ثبت امتیازدار نگه داشته می‌شود
             delete_claim_photo($photoFile);
             set_session_team($eventId, $teamId);
+            $_SESSION['claimed_team'][$eventId] = $teamId;
             $msg = t('رسیدن تیم شما ثبت شد. ظرفیت امتیاز اصلی این تگ پر شده بود.');
             if ((int)$tag['late_points'] !== 0 && (int)$tag['show_result_to_scanner'] === 1) {
                 $msg .= ' ' . t('{n} امتیاز حضور گرفتید.', ['n' => num_l((int)$tag['late_points'])]);
@@ -528,6 +547,7 @@ function handle_claim_submission($pdo, $tag) {
 
     // به خاطر سپردن تیم این گوشی برای نمایش وضعیت «تیم شما این تگ را ثبت کرده» در اسکن‌های بعدی
     set_session_team($eventId, $teamId);
+    $_SESSION['claimed_team'][$eventId] = $teamId;
 
     // ۵. محاسبه امتیاز کسب‌شده برای نمایش به اسکن‌کننده
     $earnedPoints = 0;

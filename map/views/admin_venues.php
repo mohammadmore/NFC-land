@@ -45,10 +45,10 @@ $active_nav = 'venues';
             <form method="POST" action="<?= e(path_url('/admin/venues/create')) ?>">
                 <?= csrf_field() ?>
                 <div class="form-group">
-                    <label class="form-label">نام محل *</label>
-                    <input type="text" name="name" class="form-control" required maxlength="150" placeholder="مثال: هتل اسپیناس پالاس">
+                    <label for="f_name_1" class="form-label">نام محل *</label>
+                    <input id="f_name_1" type="text" name="name" class="form-control" required maxlength="150" placeholder="مثال: هتل اسپیناس پالاس">
                 </div>
-                <button type="submit" class="btn btn-success btn-block">ساخت محل</button>
+                <button type="submit" class="btn btn-primary btn-block">ساخت محل</button>
             </form>
         </div>
     </div>

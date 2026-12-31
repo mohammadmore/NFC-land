@@ -19,7 +19,6 @@ foreach (['before' => 'تا شروع مسابقه', 'running' => 'تا پایا�
     <meta name="robots" content="noindex, nofollow">
     <title><?= e($event['name']) ?></title>
     <link rel="stylesheet" href="<?= e(asset_url('/assets/style.css')) ?>">
-    <link rel="stylesheet" href="<?= e(asset_url('/assets/features.css')) ?>">
     <style><?= brand_css_vars(event_brand_palette($event)) ?><?= brand_font_css($event) ?></style>
 </head>
 <body class="display-page" id="display" data-src="<?= e(path_url('/board/' . $event['board_token'] . '/data')) ?>" data-lang="<?= e(current_lang()) ?>" data-i18n="<?= e(json_encode($txt, JSON_UNESCAPED_UNICODE)) ?>">

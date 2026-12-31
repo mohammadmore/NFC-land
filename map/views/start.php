@@ -35,7 +35,7 @@ $pin = (int)$event['require_team_pin'] === 1;
             </div>
             <div class="scan-card-body">
                 <?php if ($error !== ''): ?>
-                    <div class="status-box status-error glass-status-box" role="alert"><div class="status-icon">✕</div><div class="status-text"><?= e($error) ?></div></div>
+                    <div class="status-box status-error glass-status-box" role="alert"><div class="status-icon"><?= ic('x') ?></div><div class="status-text"><?= e($error) ?></div></div>
                 <?php endif; ?>
 
                 <section class="play-section">
@@ -79,7 +79,7 @@ $pin = (int)$event['require_team_pin'] === 1;
                     <?php endif; ?>
                 </section>
                 <?php if ((int)$event['public_board'] === 1 && !empty($event['board_token'])): ?>
-                    <a href="<?= e(path_url('/board/' . $event['board_token'])) ?>" class="btn btn-glass-secondary btn-block mt-2">🏆 <?= e(t('مشاهده جدول رده‌بندی زنده')) ?></a>
+                    <a href="<?= e(path_url('/board/' . $event['board_token'])) ?>" class="btn btn-glass-secondary btn-block mt-2"><?= ic('trophy') ?> <?= e(t('مشاهده جدول رده‌بندی زنده')) ?></a>
                 <?php endif; ?>
             </div>
         </div>

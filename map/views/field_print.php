@@ -23,14 +23,13 @@ foreach ($structure['spots'] as $s) {
     <meta name="robots" content="noindex, nofollow">
     <title><?= e($page_title) ?></title>
     <link rel="stylesheet" href="<?= e(asset_url('/assets/style.css')) ?>">
-    <link rel="stylesheet" href="<?= e(asset_url('/assets/theme.css')) ?>">
     <style><?= brand_css_vars(event_brand_palette($event)) ?></style>
 </head>
 <body class="print-page">
     <?= liquid_background_html() ?>
     <div class="print-toolbar no-print">
         <div><strong><?= e($event['name']) ?></strong> <span class="text-muted">— <?= e($event['venue_name']) ?></span><?= $assignment ? ' <span class="badge badge-info">محدوده من</span>' : '' ?></div>
-        <button type="button" class="btn btn-primary" data-print>🖨️ چاپ</button>
+        <button type="button" class="btn btn-primary" data-print><?= ic('print') ?> چاپ</button>
         <a href="<?= e(path_url('/admin/field/event/' . (int)$event['id'])) ?>" class="btn btn-secondary">بازگشت</a>
     </div>
 
@@ -49,7 +48,7 @@ foreach ($structure['spots'] as $s) {
         $hasSketch = !$planUrl && !empty($f['sketch_json']);
     ?>
         <section class="print-floor">
-            <h2>🏢 <?= e($f['name']) ?> <small class="text-muted">(<?= fa_num(count($rows)) ?> نقطه)</small></h2>
+            <h2><?= ic('building') ?> <?= e($f['name']) ?> <small class="text-muted">(<?= fa_num(count($rows)) ?> نقطه)</small></h2>
 
             <?php if ($planUrl || $hasSketch): ?>
                 <div class="plan-box plan-print">

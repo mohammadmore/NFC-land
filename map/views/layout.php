@@ -21,8 +21,6 @@ $isPublicView = !empty($body_class) && (strpos($body_class, 'is-scan-view') !== 
     <?php $brandPalette = (isset($theme_palette) && is_array($theme_palette)) ? $theme_palette : default_brand_palette(); ?>
     <meta name="theme-color" content="<?= $isPublicView && strpos($body_class, 'is-scan-view') !== false ? '#0c0a1d' : e($brandPalette[2]) ?>">
     <link rel="stylesheet" href="<?= e(asset_url('/assets/style.css')) ?>">
-    <link rel="stylesheet" href="<?= e(asset_url('/assets/theme.css')) ?>">
-    <link rel="stylesheet" href="<?= e(asset_url('/assets/features.css')) ?>">
     <style><?= brand_css_vars($brandPalette) ?><?= $isPublicView ? brand_font_css($brandEvent) : '' ?></style>
 </head>
 <body class="app-body<?= !empty($body_class) ? ' ' . e($body_class) : '' ?>">
@@ -32,13 +30,14 @@ $isPublicView = !empty($body_class) && (strpos($body_class, 'is-scan-view') !== 
         <div class="header-container">
             <div class="header-brand">
                 <a href="<?= e($isLoggedIn && function_exists('staff_home_url') ? staff_home_url() : path_url('/admin/login')) ?>" class="brand-link">
-                    <span class="brand-icon">🏷️</span>
+                    <span class="brand-icon"><?= ic('tag') ?></span>
                     <span class="brand-text">امتیازدهی تگ‌های NFC</span>
                 </a>
             </div>
 
             <?php if ($isLoggedIn): ?>
-            <nav class="header-nav">
+            <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="mainNav"><?= ic('menu') ?><span>منو</span></button>
+            <nav class="header-nav" id="mainNav">
                 <?php if (function_exists('is_admin_role') && is_admin_role()): ?>
                     <a href="<?= e(path_url('/admin/events')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'events') ? 'active' : '' ?>">رویدادها</a>
                     <a href="<?= e(path_url('/admin/audit')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'audit') ? 'active' : '' ?>">تاریخچه</a>
@@ -52,7 +51,7 @@ $isPublicView = !empty($body_class) && (strpos($body_class, 'is-scan-view') !== 
                 <?php else: ?>
                 <a href="<?= e(path_url('/admin/field')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'field') ? 'active' : '' ?>">کار میدانی</a>
                 <?php endif; ?>
-                <a href="<?= e(path_url('/admin/password')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'password') ? 'active' : '' ?>">تغییر رمز</a>
+                <a href="<?= e(path_url('/admin/password')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'password') ? 'active' : '' ?>">حساب من</a>
                 <form method="POST" action="<?= e(path_url('/admin/logout')) ?>" class="nav-logout-form js-logout">
                     <?= csrf_field() ?>
                     <button type="submit" class="nav-link logout-link">خروج (<?= e($adminUser) ?>)</button>
@@ -86,10 +85,10 @@ $isPublicView = !empty($body_class) && (strpos($body_class, 'is-scan-view') !== 
             ?>
                 <div class="alert alert-<?= e($typeClass) ?>" role="alert">
                     <div class="alert-content">
-                        <?php if ($typeClass === 'success'): ?><span class="alert-icon">✓</span><?php endif; ?>
-                        <?php if ($typeClass === 'error'): ?><span class="alert-icon">✕</span><?php endif; ?>
-                        <?php if ($typeClass === 'warning'): ?><span class="alert-icon">⚠</span><?php endif; ?>
-                        <?php if ($typeClass === 'info'): ?><span class="alert-icon">ℹ</span><?php endif; ?>
+                        <?php if ($typeClass === 'success'): ?><span class="alert-icon"><?= ic('check') ?></span><?php endif; ?>
+                        <?php if ($typeClass === 'error'): ?><span class="alert-icon"><?= ic('x') ?></span><?php endif; ?>
+                        <?php if ($typeClass === 'warning'): ?><span class="alert-icon"><?= ic('warn') ?></span><?php endif; ?>
+                        <?php if ($typeClass === 'info'): ?><span class="alert-icon"><?= ic('info') ?></span><?php endif; ?>
                         <span><?= e($msgText) ?></span>
                     </div>
                 </div>

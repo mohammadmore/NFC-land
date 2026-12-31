@@ -12,7 +12,7 @@ $total = count($tags);
 $base = '/admin/field/event/' . (int)$event['id'];
 $filters = [];
 if ($assignment) {
-    $filters['mine'] = '👤 کارهای من';
+    $filters['mine'] = 'کارهای من';
 }
 $filters += [
     'all' => 'همه',
@@ -22,7 +22,7 @@ $filters += [
     'missing' => 'گم‌شده',
 ];
 if ($is_admin && (int)$event['is_active'] === 1) {
-    $filters['stale'] = '⚠️ مشکوک (' . fa_num(count($stale)) . ')';
+    $filters['stale'] = 'مشکوک (' . fa_num(count($stale)) . ')';
 }
 $match = function ($t) use ($filter, $stale, $assignment) {
     switch ($filter) {
@@ -67,25 +67,25 @@ $done = $counts['placed'] + $counts['verified'] + $counts['collected'] + $counts
             <a href="<?= e(path_url('/admin/events/' . (int)$event['id'])) ?>">مدیریت رویداد</a>
         <?php endif; ?>
     </div>
-    <h1 class="page-title">🗺️ نقشه و کار میدانی</h1>
-    <p class="text-muted"><?= $event['venue_name'] ? '📍 ' . e($event['venue_name']) : '<span class="text-danger">محل برگزاری تعیین نشده است.</span>' ?> · <?= fa_num($total) ?> تگ</p>
+    <h1 class="page-title"><?= ic('map') ?> نقشه و کار میدانی</h1>
+    <p class="text-muted"><?= $event['venue_name'] ? ic('pin') . ' ' . e($event['venue_name']) : '<span class="text-danger">محل برگزاری تعیین نشده است.</span>' ?> · <?= fa_num($total) ?> تگ</p>
     <?php if (!empty($event['venue_id'])): ?>
         <div class="field-admin-actions mb-2">
-            <a class="btn btn-sm btn-secondary" href="<?= e(path_url($base . '/print') . ($assignment ? '?mine=1' : '')) ?>" target="_blank" rel="noopener">🖨️ برگه چاپی طبقات<?= $assignment ? ' (محدوده من)' : '' ?></a>
+            <a class="btn btn-sm btn-secondary" href="<?= e(path_url($base . '/print') . ($assignment ? '?mine=1' : '')) ?>" target="_blank" rel="noopener"><?= ic('print') ?> برگه چاپی طبقات<?= $assignment ? ' (محدوده من)' : '' ?></a>
             <?php if ($is_admin): ?>
-                <a class="btn btn-sm btn-secondary" href="<?= e(path_url($base . '/team')) ?>">👥 تقسیم کار و گزارش نصاب‌ها</a>
+                <a class="btn btn-sm btn-secondary" href="<?= e(path_url($base . '/team')) ?>"><?= ic('users') ?> تقسیم کار و گزارش نصاب‌ها</a>
             <?php endif; ?>
         </div>
     <?php endif; ?>
     <?php if ($assignment): ?>
-        <p class="text-muted" style="font-size: 0.85rem;">👤 محدوده‌ای به شما سپرده شده است؛ فیلتر «کارهای من» فقط همان طبقات/بخش‌ها (و تگ‌های هنوز بی‌محل) را نشان می‌دهد.</p>
+        <p class="text-muted small-note"><?= ic('user') ?> محدوده‌ای به شما سپرده شده است؛ فیلتر «کارهای من» فقط همان طبقات/بخش‌ها (و تگ‌های هنوز بی‌محل) را نشان می‌دهد.</p>
     <?php endif; ?>
 </div>
 
 <?php include __DIR__ . '/partials_field_offline.php'; ?>
 <?php if ($tags): ?>
 <details class="card mb-3 field-details offline-prep">
-    <summary class="card-header">📴 کار بدون اینترنت</summary>
+    <summary class="card-header"><?= ic('offline') ?> کار بدون اینترنت</summary>
     <div class="card-body">
         <p>اگر در محل اینترنت ضعیف است، پیش از رفتن این دکمه را بزنید. صفحه همه تگ‌ها روی گوشی می‌ماند و نصب، عکس، تأیید و جمع‌آوری بعداً خودکار فرستاده می‌شود. اول حالت کار (نصب، تأیید یا جمع‌آوری) را انتخاب کنید.</p>
         <button type="button" class="btn btn-primary" id="btnPrepOffline" data-tags="<?= e(json_encode(array_map(function ($t) {
@@ -117,12 +117,12 @@ $done = $counts['placed'] + $counts['verified'] + $counts['collected'] + $counts
     <?php foreach ($filters as $fk => $fl): ?>
         <a href="<?= e(path_url($base) . '?filter=' . $fk) ?>" class="field-filter<?= $filter === $fk ? ' is-active' : '' ?>"><?= e($fl) ?></a>
     <?php endforeach; ?>
-    <input type="search" class="form-control field-search js-tag-search" placeholder="🔍 جستجوی نام تگ یا نقطه..." aria-label="جستجو">
+    <input type="search" class="form-control field-search js-tag-search" placeholder="جستجوی نام تگ یا نقطه..." aria-label="جستجو">
 </div>
 
 <?php if ($filter === 'todo-collect' && $is_admin && ($counts['placed'] + $counts['verified']) > 0): ?>
     <div class="alert alert-warning">
-        <div class="alert-content" style="flex-wrap: wrap; gap: 0.5rem;">
+        <div class="alert-content wrap gap-sm">
             <span>پس از پایان جمع‌آوری، تگ‌هایی که پیدا نشدند را یک‌جا «گم‌شده» ثبت کنید تا گزارش نهایی آماده شود.</span>
             <form method="POST" action="<?= e(path_url($base . '/close-collection')) ?>" class="inline-form" data-confirm="<?= fa_num($counts['placed'] + $counts['verified']) ?> تگ جمع‌آوری‌نشده «گم‌شده» ثبت شوند؟">
                 <?= csrf_field() ?>
@@ -140,11 +140,11 @@ $done = $counts['placed'] + $counts['verified'] + $counts['collected'] + $counts
     $planBg = isset($floors_by_id[$gFloorId]) ? floor_plan_background_html($floors_by_id[$gFloorId]) : '';
 ?>
     <div class="card mb-3 field-floor">
-        <div class="card-header"><h2 class="card-title">🏢 <?= e($floor['name']) ?></h2></div>
+        <div class="card-header"><h2 class="card-title"><?= ic('building') ?> <?= e($floor['name']) ?></h2></div>
         <div class="card-body">
             <?php if ($planBg !== ''): ?>
                 <details class="field-details mb-3" open>
-                    <summary>🗺️ پلان طبقه</summary>
+                    <summary><?= ic('map') ?> پلان طبقه</summary>
                     <div class="plan-box mt-2">
                         <?= $planBg ?>
                         <?php foreach ($empty_spots as $es): if ((int)$es['floor_id'] !== (int)$gFloorId || $es['plan_x'] === null) continue; ?>
@@ -165,7 +165,7 @@ $done = $counts['placed'] + $counts['verified'] + $counts['collected'] + $counts
             <?php endif; ?>
             <?php foreach ($floor['zones'] as $zone): ?>
                 <div class="field-zone">
-                    <h3 class="field-zone-title">🚪 <?= e($zone['name']) ?> <small class="text-muted">(<?= fa_num(count($zone['tags'])) ?>)</small></h3>
+                    <h3 class="field-zone-title"><?= ic('door') ?> <?= e($zone['name']) ?> <small class="text-muted">(<?= fa_num(count($zone['tags'])) ?>)</small></h3>
                     <div class="field-tag-list">
                         <?php foreach ($zone['tags'] as $t): include __DIR__ . '/partials_field_tag_row.php'; endforeach; ?>
                     </div>
@@ -177,9 +177,9 @@ $done = $counts['placed'] + $counts['verified'] + $counts['collected'] + $counts
 
 <?php if (!empty($unplaced)): ?>
     <div class="card mb-3">
-        <div class="card-header"><h2 class="card-title">📦 تگ‌های بدون محل (<?= fa_num(count($unplaced)) ?>)</h2></div>
+        <div class="card-header"><h2 class="card-title"><?= ic('box') ?> تگ‌های بدون محل (<?= fa_num(count($unplaced)) ?>)</h2></div>
         <div class="card-body">
-            <p class="text-muted" style="font-size: 0.85rem;">این تگ‌ها هنوز نصب نشده‌اند. تگ‌های اضافه را می‌توانید به‌عنوان «رزرو» برای جایگزینی تگ‌های خراب نگه دارید.</p>
+            <p class="text-muted small-note">این تگ‌ها هنوز نصب نشده‌اند. تگ‌های اضافه را می‌توانید به‌عنوان «رزرو» برای جایگزینی تگ‌های خراب نگه دارید.</p>
             <div class="field-tag-list">
                 <?php foreach ($unplaced as $t): include __DIR__ . '/partials_field_tag_row.php'; endforeach; ?>
             </div>
@@ -194,13 +194,13 @@ if ($filter === 'mine') {
 ?>
 <?php if (in_array($filter, ['all', 'mine', 'todo-install'], true) && !empty($empty_spots)): ?>
     <div class="card mb-3">
-        <div class="card-header"><h2 class="card-title">📍 نقطه‌های خالی این محل (<?= fa_num(count($empty_spots)) ?>)</h2></div>
+        <div class="card-header"><h2 class="card-title"><?= ic('pin') ?> نقطه‌های خالی این محل (<?= fa_num(count($empty_spots)) ?>)</h2></div>
         <div class="card-body">
-            <p class="text-muted" style="font-size: 0.85rem;">نقطه‌هایی که در رویدادهای قبلی ثبت شده‌اند و در این رویداد هنوز تگی ندارند. با عکس‌ها جای دقیق را پیدا کنید، تگ را نصب کنید و لمس کنید.</p>
+            <p class="text-muted small-note">نقطه‌هایی که در رویدادهای قبلی ثبت شده‌اند و در این رویداد هنوز تگی ندارند. با عکس‌ها جای دقیق را پیدا کنید، تگ را نصب کنید و لمس کنید.</p>
             <div class="venue-spots">
                 <?php foreach ($empty_spots as $s): $thumb = spot_photo_url($s, 'near', true) ?: spot_photo_url($s, 'wide', true); ?>
                     <div class="venue-spot js-search-item" data-search="<?= e($s['name'] . ' ' . $s['description'] . ' ' . $s['zone_name'] . ' ' . $s['floor_name']) ?>">
-                        <div class="venue-spot-thumb"><?php if ($thumb): ?><a href="<?= e(spot_photo_url($s, $s['photo_near'] ? 'near' : 'wide')) ?>" target="_blank" rel="noopener"><img src="<?= e($thumb) ?>" alt="" loading="lazy"></a><?php else: ?>📍<?php endif; ?></div>
+                        <div class="venue-spot-thumb"><?php if ($thumb): ?><a href="<?= e(spot_photo_url($s, $s['photo_near'] ? 'near' : 'wide')) ?>" target="_blank" rel="noopener"><img src="<?= e($thumb) ?>" alt="" loading="lazy"></a><?php else: ?><?= ic('pin') ?><?php endif; ?></div>
                         <strong><?= e($s['name']) ?></strong>
                         <small class="text-muted"><?= e($s['floor_name']) ?> › <?= e($s['zone_name']) ?></small>
                         <?php if (!empty($s['description'])): ?><small><?= e($s['description']) ?></small><?php endif; ?>

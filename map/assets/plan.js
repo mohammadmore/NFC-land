@@ -53,10 +53,10 @@ document.addEventListener('DOMContentLoaded', function () {
                     const it = items[id];
                     if (it) {
                         it.classList.toggle('has-pin', x !== null);
-                        it.querySelector('.plan-spot-flag').textContent = x !== null ? '📍' : '○';
+                        it.querySelector('.plan-spot-flag').textContent = x !== null ? '●' : '○';
                         it.querySelector('.js-pin-clear').style.display = x !== null ? '' : 'none';
                     }
-                    say(x !== null ? '✅ ذخیره شد.' : 'پین حذف شد.');
+                    say(x !== null ? 'ذخیره شد.' : 'پین حذف شد.');
                 })
                 .catch(function () { say('✕ ذخیره نشد؛ اتصال را بررسی کنید.'); });
         };
@@ -185,15 +185,22 @@ document.addEventListener('DOMContentLoaded', function () {
             const g = e.target.closest('.sketch-shape');
             if (g) {
                 const i = parseInt(g.getAttribute('data-i'), 10);
-                const name = prompt('نام این بخش (برای حذف، متن را خالی کنید):', shapes[i].label || '');
-                if (name === null) return;
-                if (name.trim() === '') {
-                    if (confirm('این مستطیل حذف شود؟')) shapes.splice(i, 1);
-                } else {
-                    shapes[i].label = name.trim().slice(0, 60);
-                }
-                dirty = true;
-                render();
+                e.preventDefault();
+                window.NfcDialog.prompt('نام این بخش (برای حذف، متن را خالی کنید):', shapes[i].label || '').then(function (name) {
+                    if (name === null) return;
+                    if (name.trim() !== '') {
+                        shapes[i].label = name.trim().slice(0, 60);
+                        dirty = true;
+                        render();
+                        return;
+                    }
+                    window.NfcDialog.confirm('این مستطیل حذف شود؟', true).then(function (yes) {
+                        if (!yes) return;
+                        shapes.splice(i, 1);
+                        dirty = true;
+                        render();
+                    });
+                });
                 return;
             }
             e.preventDefault();
@@ -217,20 +224,24 @@ document.addEventListener('DOMContentLoaded', function () {
             start = null;
             if (temp) { temp.remove(); temp = null; }
             if (r.w < 15 || r.h < 15) return;
-            const name = prompt('نام این بخش (مثلاً لابی، رستوران، آسانسور):', '');
-            if (name === null) return;
-            r.label = name.trim().slice(0, 60);
-            ['x', 'y', 'w', 'h'].forEach(function (k) { r[k] = Math.round(r[k] * 10) / 10; });
-            shapes.push(r);
-            dirty = true;
-            render();
+            window.NfcDialog.prompt('نام این بخش (مثلاً لابی، رستوران، آسانسور):').then(function (name) {
+                if (name === null) return;
+                r.label = name.trim().slice(0, 60);
+                ['x', 'y', 'w', 'h'].forEach(function (k) { r[k] = Math.round(r[k] * 10) / 10; });
+                shapes.push(r);
+                dirty = true;
+                render();
+            });
         });
 
         const undo = document.querySelector('.js-sketch-undo');
         if (undo) undo.addEventListener('click', function () { shapes.pop(); dirty = true; render(); });
         const clear = document.querySelector('.js-sketch-clear');
         if (clear) clear.addEventListener('click', function () {
-            if (shapes.length && confirm('همه مستطیل‌ها پاک شوند؟')) { shapes = []; dirty = true; render(); }
+            if (!shapes.length) return;
+            window.NfcDialog.confirm('همه مستطیل‌ها پاک شوند؟', true).then(function (yes) {
+                if (yes) { shapes = []; dirty = true; render(); }
+            });
         });
         if (form) form.addEventListener('submit', function () {
             input.value = JSON.stringify({ shapes: shapes });

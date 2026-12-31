@@ -7,6 +7,12 @@ if (!defined('APP_INIT')) {
 }
 
 return [
+    'امتیاز و تگ‌های پیداشده تیم، پس از اولین ثبت با همین گوشی نمایش داده می‌شود.' => ['Your team’s points and found tags appear after the first claim from this phone.', 'تظهر نقاط فريقك والعلامات التي وجدها بعد أول تسجيل من هذا الهاتف.'],
+    'برای ثبت این تگ، اجازه دسترسی به موقعیت مکانی را به مرورگر بدهید و دوباره تلاش کنید.' => ['To claim this tag, allow your browser to use your location and try again.', 'لتسجيل هذه العلامة، اسمح للمتصفح باستخدام موقعك ثم حاول مجدداً.'],
+    'به نظر می‌رسد در محل مسابقه نیستید. اگر در محل هستید، کنار پنجره یا فضای باز دوباره تلاش کنید یا به برگزارکننده بگویید.' => ['You do not seem to be at the venue. If you are, try again near a window or outdoors, or ask the organisers.', 'يبدو أنك لست في مكان المسابقة. إن كنت فيه، فحاول مجدداً قرب نافذة أو في مكان مفتوح، أو اسأل المنظمين.'],
+    'برای ثبت این تگ، موقعیت مکانی گوشی یک بار بررسی می‌شود و ذخیره نمی‌شود.' => ['Your phone’s location is checked once when you claim this tag. It is not stored.', 'يُتحقق من موقع هاتفك مرة واحدة عند تسجيل هذه العلامة، ولا يُحفظ.'],
+    'انتخاب عکس' => ['Choose photo', 'اختيار صورة'],
+    'عکسی انتخاب نشده' => ['No photo chosen', 'لم تُختر صورة'],
     '{f} تگ پیدا شده، {l} تگ مانده' => ['{f} tags found, {l} to go', 'تم العثور على {f} من العلامات، وبقي {l}'],
     '{n} امتیاز حضور می‌گیرید.' => ['You will get {n} points for reaching it.', 'ستحصلون على {n} نقطة للوصول.'],
     '{n} امتیاز حضور گرفتید.' => ['You got {n} points for reaching it.', 'حصلتم على {n} نقطة للوصول.'],

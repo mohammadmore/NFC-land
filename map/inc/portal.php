@@ -116,7 +116,9 @@ function render_team_page($pdo, $event) {
         redirect_to(start_url($event));
     }
     $eid = (int)$event['id'];
-    $show = (int)$event['show_result_to_scanner'] === 1;
+    // بدون رمز تیم، انتخاب یک نام چیزی را ثابت نمی‌کند؛ جزئیات فقط برای گوشی‌ای است که برای همین تیم ثبت کرده
+    $verified = $team['locked'] || (int)$event['require_team_pin'] === 1 || session_claimed_for($eid, $team['id']);
+    $show = $verified && (int)$event['show_result_to_scanner'] === 1;
     $rank = 0;
     $mine = null;
     $board = get_event_leaderboard($pdo, $eid);
@@ -138,8 +140,9 @@ function render_team_page($pdo, $event) {
         'page_title' => $team['name'],
         'event' => $event,
         'team' => $team,
-        'claims' => array_reverse(get_team_claims_detail($pdo, $team['id'], $eid)),
-        'late' => db_all($pdo, 'SELECT v.created_at, tg.name AS tag_name FROM late_visits v INNER JOIN tags tg ON tg.id = v.tag_id WHERE v.team_id = :m ORDER BY v.id DESC', ['m' => $team['id']]),
+        'verified' => $verified,
+        'claims' => !$verified ? [] : array_reverse(get_team_claims_detail($pdo, $team['id'], $eid)),
+        'late' => !$verified ? [] : db_all($pdo, 'SELECT v.created_at, tg.name AS tag_name FROM late_visits v INNER JOIN tags tg ON tg.id = v.tag_id WHERE v.team_id = :m ORDER BY v.id DESC', ['m' => $team['id']]),
         'adjustments' => db_all($pdo, 'SELECT points, reason FROM score_adjustments WHERE team_id = :m ORDER BY id DESC', ['m' => $team['id']]),
         'show_result' => $show,
         'points' => $mine ? (int)$mine['total_points'] : 0,
@@ -161,11 +164,11 @@ function play_data_html($event, $teamId, $teamName) {
         'title' => 'اینترنت وصل نیست', 'saved' => 'ثبت شما روی همین گوشی ذخیره شد و با وصل شدن اینترنت خودکار فرستاده می‌شود. رتبه شما از لحظه رسیدن به سرور حساب می‌شود.',
         'save' => 'ذخیره این تگ برای «{team}»', 'noteam' => 'برای ثبت بدون اینترنت، اول باید تیم خود را در صفحه شروع انتخاب کرده باشید. وقتی اینترنت وصل شد دوباره تگ را اسکن کنید.',
         'waiting' => '{n} ثبت در صف ارسال است.', 'sent' => 'نتیجه ثبت‌های ذخیره‌شده', 'photo' => 'اینترنت وصل نیست و این تگ عکس لازم دارد. پس از وصل شدن اینترنت دوباره دکمه ثبت را بزنید.',
-        'retry' => 'تلاش دوباره', 'close' => 'بستن', 'd' => 'روز', 'sending' => 'در حال ثبت...', 'yes' => 'بله، ثبت کن', 'answer' => 'اول جواب سؤال را بنویسید.', 'needphoto' => 'اول عکس مأموریت را انتخاب کنید.',
+        'retry' => 'تلاش دوباره', 'close' => 'بستن', 'd' => 'روز', 'sending' => 'در حال ثبت...', 'yes' => 'بله، ثبت کن', 'answer' => 'اول جواب سؤال را بنویسید.', 'needphoto' => 'اول عکس مأموریت را انتخاب کنید.', 'geo' => 'برای ثبت این تگ، اجازه دسترسی به موقعیت مکانی را به مرورگر بدهید و دوباره تلاش کنید.',
     ] as $k => $fa) {
         $txt[$k] = t($fa);
     }
-    return '<div id="playData" hidden data-now="' . time() . '" data-lang="' . e(current_lang()) . '" data-base="' . e(path_url('')) . '" data-team-id="' . (int)$teamId . '" data-team-name="' . e($teamName) . '" data-i18n="' . e(json_encode($txt, JSON_UNESCAPED_UNICODE)) . '"></div>';
+    return '<div id="playData" hidden' . (geo_required($event) ? ' data-geo="1"' : '') . ' data-now="' . time() . '" data-lang="' . e(current_lang()) . '" data-base="' . e(path_url('')) . '" data-team-id="' . (int)$teamId . '" data-team-name="' . e($teamName) . '" data-i18n="' . e(json_encode($txt, JSON_UNESCAPED_UNICODE)) . '"></div>';
 }
 
 /* ==========================================================================
@@ -351,6 +354,58 @@ function render_live_page($pdo, $event) {
     exit;
 }
 
+/** ذخیره زمان شروع و پایان؛ متن خطا یا null */
+function save_event_schedule($pdo, $event) {
+    $eid = (int)$event['id'];
+    $p = function ($k) {
+        return isset($_POST[$k]) ? $_POST[$k] : '';
+    };
+    $s = jalali_input_to_utc($p('starts_date'), $p('starts_time'));
+    $x = jalali_input_to_utc($p('ends_date'), $p('ends_time'));
+    if ($s === false || $x === false) {
+        return 'تاریخ یا ساعت درست نیست و زمان‌بندی تغییر نکرد. نمونه درست: تاریخ ۱۴۰۵/۱۱/۲۰ و ساعت ۱۸:۳۰';
+    }
+    if ($s !== null && $x !== null && $x <= $s) {
+        return 'زمان پایان باید بعد از زمان شروع باشد.';
+    }
+    db_run($pdo, 'UPDATE events SET starts_at = :s, ends_at = :x WHERE id = :id', ['s' => $s, 'x' => $x, 'id' => $eid]);
+    return null;
+}
+
+/** ذخیره متن‌ها، قوانین و فونت بازی */
+function save_event_game($pdo, $event) {
+    $eid = (int)$event['id'];
+    $txt = function ($k, $max) {
+        $v = isset($_POST[$k]) ? trim(str_replace("\r", '', $_POST[$k])) : '';
+        return $v === '' ? null : str_limit_u($v, $max);
+    };
+    $font = $event['font_path'];
+    if (!empty($_POST['delete_font'])) {
+        $font = null;
+    }
+    if (isset($_FILES['font']) && $_FILES['font']['error'] !== UPLOAD_ERR_NO_FILE) {
+        $f = $_FILES['font'];
+        // فقط WOFF2 واقعی؛ مرورگر آن را فقط به‌عنوان فونت می‌خواند
+        if ($f['error'] !== UPLOAD_ERR_OK || $f['size'] > 1048576 || !is_uploaded_file($f['tmp_name']) || file_get_contents($f['tmp_name'], false, null, 0, 4) !== 'wOF2') {
+            flash_set('warning', 'فونت ذخیره نشد؛ فقط فایل WOFF2 تا ۱ مگابایت پذیرفته می‌شود.', 'warning');
+        } else {
+            $new = 'assets/uploads/font_' . $eid . '_' . bin2hex(random_bytes(8)) . '.woff2';
+            if (move_uploaded_file($f['tmp_name'], dirname(__DIR__) . '/' . $new)) {
+                @chmod(dirname(__DIR__) . '/' . $new, 0644);
+                $font = $new;
+            }
+        }
+    }
+    db_run($pdo, 'UPDATE events SET intro_text = :i, messages_text = :m, footer_text = :f, show_credit = :sc, multi_lang = :ml, ordered_route = :o, late_points = :lp, client_name = :cn, font_path = :fp WHERE id = :id', [
+        'i' => $txt('intro_text', 4000), 'm' => $txt('messages_text', 8000), 'f' => $txt('footer_text', 150), 'sc' => !empty($_POST['show_credit']) ? 1 : 0,
+        'ml' => !empty($_POST['multi_lang']) ? 1 : 0, 'o' => !empty($_POST['ordered_route']) ? 1 : 0,
+        'lp' => max(0, min(100000, (int)(isset($_POST['late_points']) ? $_POST['late_points'] : 0))), 'cn' => $txt('client_name', 100), 'fp' => $font, 'id' => $eid,
+    ]);
+    if ($font !== $event['font_path']) {
+        delete_logo_file($event['font_path']);
+    }
+}
+
 /**
  * عملیات جدید روی یک رویداد (مدیر و مدیر رویداد). اگر مسیر مال این بخش نباشد false برمی‌گردد.
  */
@@ -389,52 +444,13 @@ function handle_event_extra_routes($pdo, $event, $sub, $me) {
     }
     if ($sub === 'schedule/update') {
         require_csrf();
-        $p = function ($k) {
-            return isset($_POST[$k]) ? $_POST[$k] : '';
-        };
-        $s = jalali_input_to_utc($p('starts_date'), $p('starts_time'));
-        $x = jalali_input_to_utc($p('ends_date'), $p('ends_time'));
-        if ($s === false || $x === false) {
-            flash_set('error', 'تاریخ یا ساعت درست نیست و چیزی ذخیره نشد. نمونه درست: تاریخ ۱۴۰۵/۱۱/۲۰ و ساعت ۱۸:۳۰', 'error');
-        } elseif ($s !== null && $x !== null && $x <= $s) {
-            flash_set('error', 'زمان پایان باید بعد از زمان شروع باشد.', 'error');
-        } else {
-            db_run($pdo, 'UPDATE events SET starts_at = :s, ends_at = :x WHERE id = :id', ['s' => $s, 'x' => $x, 'id' => $eid]);
-            flash_set('success', 'زمان‌بندی ذخیره شد: شروع ' . ($s ? format_jalali($s) : 'دستی') . '، پایان ' . ($x ? format_jalali($x) : 'دستی') . '.', 'success');
-        }
+        $err = save_event_schedule($pdo, $event);
+        flash_set($err === null ? 'success' : 'error', $err === null ? 'زمان‌بندی ذخیره شد.' : $err, $err === null ? 'success' : 'error');
         redirect_to($E . '?tab=settings');
     }
     if ($sub === 'game/update') {
         require_csrf();
-        $txt = function ($k, $max) {
-            $v = isset($_POST[$k]) ? trim(str_replace("\r", '', $_POST[$k])) : '';
-            return $v === '' ? null : str_limit_u($v, $max);
-        };
-        $font = $event['font_path'];
-        if (!empty($_POST['delete_font'])) {
-            $font = null;
-        }
-        if (isset($_FILES['font']) && $_FILES['font']['error'] !== UPLOAD_ERR_NO_FILE) {
-            $f = $_FILES['font'];
-            // فقط WOFF2 واقعی؛ مرورگر آن را فقط به‌عنوان فونت می‌خواند
-            if ($f['error'] !== UPLOAD_ERR_OK || $f['size'] > 1048576 || !is_uploaded_file($f['tmp_name']) || file_get_contents($f['tmp_name'], false, null, 0, 4) !== 'wOF2') {
-                flash_set('warning', 'فونت ذخیره نشد؛ فقط فایل WOFF2 تا ۱ مگابایت پذیرفته می‌شود.', 'warning');
-            } else {
-                $new = 'assets/uploads/font_' . $eid . '_' . bin2hex(random_bytes(8)) . '.woff2';
-                if (move_uploaded_file($f['tmp_name'], dirname(__DIR__) . '/' . $new)) {
-                    @chmod(dirname(__DIR__) . '/' . $new, 0644);
-                    $font = $new;
-                }
-            }
-        }
-        db_run($pdo, 'UPDATE events SET intro_text = :i, messages_text = :m, footer_text = :f, show_credit = :sc, multi_lang = :ml, ordered_route = :o, late_points = :lp, client_name = :cn, font_path = :fp WHERE id = :id', [
-            'i' => $txt('intro_text', 4000), 'm' => $txt('messages_text', 8000), 'f' => $txt('footer_text', 150), 'sc' => !empty($_POST['show_credit']) ? 1 : 0,
-            'ml' => !empty($_POST['multi_lang']) ? 1 : 0, 'o' => !empty($_POST['ordered_route']) ? 1 : 0,
-            'lp' => max(0, min(100000, (int)(isset($_POST['late_points']) ? $_POST['late_points'] : 0))), 'cn' => $txt('client_name', 100), 'fp' => $font, 'id' => $eid,
-        ]);
-        if ($font !== $event['font_path']) {
-            delete_logo_file($event['font_path']);
-        }
+        save_event_game($pdo, $event);
         flash_set('success', 'تجربه بازی و برند ذخیره شد.', 'success');
         redirect_to($E . '?tab=settings');
     }

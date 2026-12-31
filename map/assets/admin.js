@@ -56,7 +56,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         btn.classList.remove('btn-success');
                     }, 2000);
                 } catch (err) {
-                    alert('خطا در کپی پیوند.');
+                    window.NfcDialog.alert('خطا در کپی پیوند.');
                 }
                 document.body.removeChild(tempInput);
             };
@@ -291,7 +291,7 @@ document.addEventListener('DOMContentLoaded', function () {
             });
             form.dataset.dirty = changed > 0 ? '1' : '';
             if (indicator) {
-                indicator.textContent = changed > 0 ? ('⚠️ ' + changed.toLocaleString('fa-IR') + ' تغییر ذخیره‌نشده') : 'تغییری ذخیره‌نشده وجود ندارد.';
+                indicator.textContent = changed > 0 ? (changed.toLocaleString('fa-IR') + ' تغییر ذخیره‌نشده') : 'تغییری ذخیره‌نشده وجود ندارد.';
                 indicator.classList.toggle('text-danger', changed > 0);
                 indicator.classList.toggle('text-muted', changed === 0);
             }
@@ -364,6 +364,47 @@ document.addEventListener('DOMContentLoaded', function () {
         }, 10000);
     }
 
+    // سرنخ و مأموریت: جستجو و فیلتر. ردیف پنهان همچنان در فرم می‌ماند و تغییرش ذخیره می‌شود
+    const tSearch = document.querySelector('.js-task-search');
+    if (tSearch) {
+        const tFilter = document.querySelector('.js-task-filter');
+        const norm = function (s) { return (s || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').toLowerCase().trim(); };
+        const rows = Array.prototype.slice.call(document.querySelectorAll('.js-task'));
+        const run = function () {
+            const q = norm(tSearch.value), miss = tFilter.value;
+            let shown = 0;
+            rows.forEach(function (r) {
+                const inputs = Array.prototype.slice.call(r.querySelectorAll('input[type=text]'));
+                const hay = norm(r.getAttribute('data-name') + ' ' + inputs.map(function (i) { return i.value; }).join(' '));
+                const empty = !miss || !r.querySelector('input[name$="[' + miss + ']"]').value.trim();
+                r.hidden = hay.indexOf(q) === -1 || !empty;
+                if (!r.hidden) shown++;
+            });
+            document.querySelector('.js-task-none').hidden = shown > 0;
+        };
+        tSearch.addEventListener('input', run);
+        tFilter.addEventListener('change', run);
+        tSearch.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') ev.preventDefault(); });
+    }
+
+    // محل مسابقه: مختصات همین گوشی
+    const geoBtn = document.querySelector('.js-geo-here');
+    if (geoBtn) {
+        const st = document.querySelector('.js-geo-status');
+        geoBtn.addEventListener('click', function () {
+            if (!navigator.geolocation || !window.isSecureContext) { st.textContent = 'مکان‌یاب فقط روی آدرس https کار می‌کند. مختصات را از نقشه گوگل کپی کنید.'; return; }
+            st.textContent = 'در حال پیدا کردن محل...';
+            navigator.geolocation.getCurrentPosition(function (p) {
+                const f = geoBtn.closest('form');
+                f.elements.geo_lat.value = p.coords.latitude.toFixed(6);
+                f.elements.geo_lng.value = p.coords.longitude.toFixed(6);
+                f.elements.geo_on.checked = true;
+                f.dispatchEvent(new Event('change'));
+                st.textContent = 'ثبت شد (دقت حدود ' + Math.round(p.coords.accuracy) + ' متر). حالا «ذخیره تنظیمات» را بزنید.';
+            }, function () { st.textContent = 'محل پیدا نشد. اجازه مکان‌یاب را در مرورگر بدهید و دوباره بزنید.'; }, { enableHighAccuracy: true, timeout: 20000 });
+        });
+    }
+
     // جستجو در فهرست رویدادها
     const evSearch = document.querySelector('.js-event-search');
     if (evSearch) {
@@ -379,7 +420,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // ۶. رایت مستقیم لینک تگ روی NFC با Web NFC (Chrome اندروید، فقط روی HTTPS)
     // ==========================================
     if ('NDEFReader' in window) {
-        document.querySelectorAll('.nfc-write-only').forEach(function (el) { el.style.display = ''; });
+        document.body.classList.add('nfc-on');
 
         const statusBox = document.getElementById('nfcWriteStatus');
         const rows = Array.prototype.slice.call(document.querySelectorAll('.tag-row'));
@@ -424,9 +465,9 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!btn) return;
             btn.addEventListener('click', function () {
                 const name = escapeText(row.getAttribute('data-name'));
-                setStatus('📲 گوشی را به تگ «<strong>' + name + '</strong>» نزدیک کنید... <button type="button" class="btn btn-sm btn-secondary" data-nfc-cancel>انصراف</button>', 'wait');
+                setStatus('گوشی را به تگ «<strong>' + name + '</strong>» نزدیک کنید... <button type="button" class="btn btn-sm btn-secondary" data-nfc-cancel>انصراف</button>', 'wait');
                 writeRow(row).then(function () {
-                    setStatus('✅ تگ «<strong>' + name + '</strong>» با موفقیت رایت شد.', 'ok');
+                    setStatus('تگ «<strong>' + name + '</strong>» با موفقیت رایت شد.', 'ok');
                 }).catch(function (err) {
                     if (err && err.name === 'AbortError') { setStatus('', ''); return; }
                     setStatus('✕ رایت ناموفق بود: ' + escapeText(err && err.message ? err.message : 'خطای نامشخص'), 'error');
@@ -441,14 +482,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 let i = 0;
                 const step = function () {
                     if (i >= rows.length) {
-                        setStatus('🎉 رایت همه ' + rows.length.toLocaleString('fa-IR') + ' تگ به پایان رسید.', 'ok');
+                        setStatus('رایت همه ' + rows.length.toLocaleString('fa-IR') + ' تگ به پایان رسید.', 'ok');
                         return;
                     }
                     const row = rows[i];
                     rows.forEach(function (r) { r.classList.remove('row-next'); });
                     row.classList.add('row-next');
                     row.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    setStatus('📲 (' + (i + 1).toLocaleString('fa-IR') + ' از ' + rows.length.toLocaleString('fa-IR') + ') گوشی را به تگ «<strong>' +
+                    setStatus('(' + (i + 1).toLocaleString('fa-IR') + ' از ' + rows.length.toLocaleString('fa-IR') + ') گوشی را به تگ «<strong>' +
                         escapeText(row.getAttribute('data-name')) + '</strong>» نزدیک کنید. ' +
                         '<button type="button" class="btn btn-sm btn-secondary" data-nfc-skip>رد کردن</button> ' +
                         '<button type="button" class="btn btn-sm btn-danger" data-nfc-cancel>توقف</button>', 'wait');
@@ -502,19 +543,31 @@ document.addEventListener('DOMContentLoaded', function () {
             const h = hex.replace('#', '');
             return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)].join(', ');
         };
+        // همان محاسبه readable_brand در سرور: رنگ آن‌قدر تیره می‌شود که متن سفید رویش خوانا باشد
+        const readable = function (hex) {
+            const rgb = hexToRgb(hex).split(',').map(Number);
+            let out = rgb;
+            for (let k = 1; k > 0; k -= 0.02) {
+                out = rgb.map(function (v) { return Math.round(v * k); });
+                const l = out.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+                if (1.05 / (0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] + 0.05) >= 5) break;
+            }
+            return 'rgb(' + out.join(',') + ')';
+        };
         const apply = function () {
             const root = document.documentElement;
             inputs.forEach(function (inp) {
                 const i = inp.getAttribute('data-index');
                 root.style.setProperty('--brand-' + i, inp.value);
                 root.style.setProperty('--brand-' + i + '-rgb', hexToRgb(inp.value));
+                root.style.setProperty('--brand-' + i + '-dark', readable(inp.value));
             });
             if (resetField) resetField.value = '';
         };
         const setColors = function (colors, label) {
             colors.forEach(function (c, i) { if (inputs[i]) inputs[i].value = c; });
             apply();
-            if (status) status.textContent = (label ? label + ' — ' : '') + 'برای اعمال، «ذخیره تنظیمات رویداد» را بزنید.';
+            if (status) status.textContent = (label ? label + ' — ' : '') + 'برای اعمال، «ذخیره تنظیمات» را بزنید.';
             const form = paletteEditor.closest('form');
             if (form) form.dispatchEvent(new Event('change'));
         };

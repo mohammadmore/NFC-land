@@ -51,7 +51,7 @@ $p = $app->browser();
 $p->get($start);
 check('صفحه شروع قوانین و تیم‌ها را دارد', $p->has('چطور بازی کنیم؟') && $p->has('شاهین'));
 $p->post($start, ['team_id' => $T(1)], $start);
-check('انتخاب تیم به صفحه تیم می‌رود', $p->endsWith('/team') && $p->has('هنوز تگی ثبت نکرده‌اید'), $p->url);
+check('انتخاب تیم به صفحه تیم می‌رود', $p->endsWith('/team') && $p->has('شاهین') && $p->has('پس از اولین ثبت با همین گوشی'), $p->url);
 $p->get('/' . $tg[0]['code']);
 claim($p, $tg[0]['code'], $T(1));
 $p->get("$start/team");

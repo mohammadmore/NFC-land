@@ -117,6 +117,8 @@ require_once __DIR__ . '/inc/db.php';
 require_once __DIR__ . '/inc/helpers.php';
 require_once __DIR__ . '/inc/jalali.php';
 require_once __DIR__ . '/inc/csrf.php';
+require_once __DIR__ . '/inc/security.php';
+require_once __DIR__ . '/inc/icons.php';
 require_once __DIR__ . '/inc/auth.php';
 require_once __DIR__ . '/inc/scan.php';
 require_once __DIR__ . '/inc/admin.php';
@@ -144,6 +146,7 @@ $pdo = get_db();
 
 // انتقال به HTTPS (در صورت فعال بودن گواهی روی دامنه)
 enforce_https($pdo);
+send_hsts($pdo);
 
 // استخراج مسیر درخواستی (Path) متناسب با BASE_PATH
 $requestUri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
@@ -226,7 +229,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             $password = isset($_POST['password']) ? $_POST['password'] : '';
             $loginRes = admin_login($pdo, $username, $password);
             if ($loginRes['success']) {
-                redirect_to(staff_home_url());
+                redirect_to($loginRes['next']);
             } else {
                 $loginError = $loginRes['message'];
             }
@@ -240,6 +243,10 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             'initial_password_pending' => is_file(initial_password_file()),
         ]);
         exit;
+    }
+
+    if ($adminPath === 'login/code') {
+        handle_tfa_login($pdo);
     }
 
     // ۲. خروج (/admin/logout)
@@ -256,7 +263,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
     // (صفحه تغییر رمز حتی در حالت «تغییر رمز اجباری» قابل دسترسی است)
     $me = require_staff($pdo, $adminPath === 'password');
     // کارهای روی تگ تاریخچه جداگانه خود را دارند
-    $GLOBALS['audit_on'] = strpos($adminPath, 'field/tag/') !== 0 && $adminPath !== 'field/mode' && $adminPath !== 'password';
+    $GLOBALS['audit_on'] = strpos($adminPath, 'field/tag/') !== 0 && $adminPath !== 'field/mode' && strpos($adminPath, 'password') !== 0;
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         offline_op_begin($pdo);
     }
@@ -291,8 +298,14 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         render_view('admin_password', [
             'page_title' => 'تغییر رمز عبور',
             'pwd_error' => $pwdError,
+            'tfa_on' => !empty(db_val($pdo, 'SELECT totp_secret FROM admins WHERE id = :id', ['id' => (int)$me['id']])),
+            'username' => $me['username'],
         ]);
         exit;
+    }
+
+    if (preg_match('#^password/2fa/(start|cancel|enable|disable)$#', $adminPath, $tfm)) {
+        handle_tfa_settings($pdo, $tfm[1], $me);
     }
 
     if (preg_match('#^claim-photo/(\d+)$#', $adminPath, $cpm)) {
@@ -337,7 +350,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
     // دانلود نسخه پشتیبان کل پایگاه‌داده
     if ($adminPath === 'backup' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         require_csrf();
-        download_database_backup($pdo);
+        download_full_backup($pdo, isset($_POST['backup_password']) ? $_POST['backup_password'] : '');
     }
 
     // وضعیت هاست، برای کسی که برنامه را نصب می‌کند
@@ -375,7 +388,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             'events' => $events,
             'templates' => $templates,
             'is_admin' => $me['role'] === 'admin',
-            'can_download_db' => $me['role'] === 'admin' && !db_is_mysql($pdo),
+            'is_mysql' => db_is_mysql($pdo),
         ]);
         exit;
     }
@@ -519,6 +532,9 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         // ۶.۳. به‌روزرسانی تنظیمات رویداد
         if ($subAction === 'settings/update' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             require_csrf();
+            if (!empty($_POST['all_parts'])) {
+                require_complete_form(path_url('/admin/events/' . $eventId . '?tab=settings'));
+            }
             $name = isset($_POST['name']) ? str_limit_u($_POST['name'], 150) : '';
             $newPositions = isset($_POST['positions_count']) ? (int)$_POST['positions_count'] : 4;
             if ($newPositions < 1) $newPositions = 1;
@@ -660,6 +676,22 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             }
             if (!empty($notes)) {
                 flash_set('warning', trim((!empty($upload['error']) ? $upload['error'] . ' ' : '') . implode(' ', $notes)), 'warning');
+            }
+
+            if (isset($_POST['geo_sent'])) {
+                list($gLat, $gLng, $gRad) = geo_from_post();
+                db_run($pdo, 'UPDATE events SET geo_lat = :a, geo_lng = :b, geo_radius = :r WHERE id = :id', ['a' => $gLat, 'b' => $gLng, 'r' => $gRad, 'id' => $eventId]);
+                if (!empty($_POST['geo_on']) && $gRad === 0) {
+                    flash_set('error', 'مختصات محل کامل نیست؛ «ثبت تگ فقط در محل مسابقه» خاموش ماند.', 'error');
+                }
+            }
+            // همه بخش‌های صفحه تنظیمات یک دکمه ذخیره دارند
+            if (!empty($_POST['all_parts'])) {
+                save_event_game($pdo, $event);
+                $schedErr = save_event_schedule($pdo, $event);
+                if ($schedErr !== null) {
+                    flash_set('error', $schedErr . ' بقیه تنظیمات ذخیره شد.', 'error');
+                }
             }
 
             flash_set('success', 'تنظیمات رویداد با موفقیت ذخیره شد.', 'success');

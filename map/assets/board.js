@@ -23,7 +23,7 @@ document.addEventListener('DOMContentLoaded', function () {
         rows.forEach(function (r) {
             var cls = r.medal ? 'board-top board-top-' + r.rank : '';
             html += '<tr class="' + cls + '">' +
-                '<td class="text-center font-bold board-rank">' + esc(r.medal || r.rank_fa) + '</td>' +
+                '<td class="text-center font-bold board-rank">' + '<span class="rank' + (r.medal ? ' rank-' + r.medal : '') + '">' + esc(r.rank_fa) + '</span>' + '</td>' +
                 '<td class="font-bold">' + esc(r.team) + '</td>' +
                 '<td class="text-center"><span class="points-badge">' + esc(r.points_fa) + '</span></td>' +
                 '<td class="text-center">' + esc(r.tags_fa) + '</td>' +

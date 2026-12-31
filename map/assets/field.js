@@ -54,7 +54,7 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!file) return;
             if (preview) {
                 preview.classList.add('is-loading');
-                preview.textContent = '⏳';
+                preview.textContent = '…';
             }
             input._pending = loadImage(file)
                 .then(function (img) {
@@ -76,7 +76,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     input._compressed = null;
                     if (preview) {
                         preview.classList.remove('is-loading');
-                        preview.textContent = '✅';
+                        preview.textContent = '✓';
                     }
                 });
         });
@@ -104,7 +104,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const op = offline ? offline.newId() : '';
             if (btn) {
                 btn.disabled = true;
-                btn.innerHTML = '⏳ در حال ارسال...';
+                btn.innerHTML = 'در حال ارسال...';
             }
             const inputs = Array.prototype.slice.call(form.querySelectorAll('.js-photo-input'));
             Promise.all(inputs.map(function (i) { return i._pending || Promise.resolve(); }))
@@ -155,7 +155,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         btn.disabled = false;
                         btn.innerHTML = btnText;
                     }
-                    alert(err && err.userMessage ? err.userMessage : 'ارسال انجام نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید (عکس‌ها هنوز انتخاب‌شده هستند).');
+                    window.NfcDialog.alert(err && err.userMessage ? err.userMessage : 'ارسال انجام نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید (عکس‌ها هنوز انتخاب‌شده هستند).');
                 });
         });
     });
@@ -190,9 +190,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 setTimeout(function () { btn.textContent = old; }, 1800);
             };
             if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(text).then(done).catch(function () { prompt('لینک را کپی کنید:', text); });
+                navigator.clipboard.writeText(text).then(done).catch(function () { window.NfcDialog.prompt('لینک را کپی کنید:', text); });
             } else {
-                prompt('لینک را کپی کنید:', text);
+                window.NfcDialog.prompt('لینک را کپی کنید:', text);
             }
         });
     });
@@ -202,10 +202,10 @@ document.addEventListener('DOMContentLoaded', function () {
         writeOne.style.display = '';
         const st = document.querySelector('.js-nfc-write-status');
         writeOne.addEventListener('click', function () {
-            if (st) st.textContent = '📲 گوشی را به تگ نو نزدیک کنید...';
+            if (st) st.textContent = 'گوشی را به تگ نو نزدیک کنید...';
             new NDEFReader().write({ records: [{ recordType: 'url', data: writeOne.getAttribute('data-url') }] })
                 .then(function () {
-                    if (st) st.textContent = '✅ رایت شد. تگ نو را در همین نقطه نصب کنید، لمسش کنید و «تأیید» را بزنید.';
+                    if (st) st.textContent = 'رایت شد. تگ نو را در همین نقطه نصب کنید، لمسش کنید و «تأیید» را بزنید.';
                     if (navigator.vibrate) navigator.vibrate(120);
                 })
                 .catch(function (err) {
@@ -269,7 +269,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const disabled = !!s.occupied_by;
             html += '<label class="field-spot-card' + (disabled ? ' is-occupied' : '') + (s.is_current ? ' is-current' : '') + '">' +
                 '<input type="radio" name="spot_id" value="' + s.id + '"' + (disabled ? ' disabled' : '') + (s.is_current ? ' checked' : '') + '>' +
-                '<span class="field-spot-thumb">' + (s.thumb ? '<img src="' + esc(s.thumb) + '" alt="" loading="lazy">' : '📍') + '</span>' +
+                '<span class="field-spot-thumb">' + (s.thumb ? '<img src="' + esc(s.thumb) + '" alt="" loading="lazy">' : '●') + '</span>' +
                 '<span class="field-spot-info"><strong>' + esc(s.name) + '</strong>' +
                 (s.desc ? '<small>' + esc(s.desc) + '</small>' : '') +
                 (disabled ? '<small class="text-danger">تگ «' + esc(s.occupied_by) + '» اینجا نصب است</small>' : '') +
@@ -303,11 +303,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function validatePlaceForm(form) {
         if (!zoneSel.value) {
-            alert('طبقه و بخش محل نصب را انتخاب کنید.');
+            window.NfcDialog.alert('طبقه و بخش محل نصب را انتخاب کنید.');
             return false;
         }
         if (!form.querySelector('input[name=spot_id]:checked')) {
-            alert('یک نقطه موجود یا «نقطه جدید» را انتخاب کنید.');
+            window.NfcDialog.alert('یک نقطه موجود یا «نقطه جدید» را انتخاب کنید.');
             return false;
         }
         return true;
@@ -321,29 +321,31 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     placeForm.querySelector('.js-add-floor').addEventListener('click', function () {
-        const name = prompt('نام طبقه جدید (مثلاً: همکف، طبقه ۲، زیرزمین):');
-        if (!name || !name.trim()) return;
-        postJson(placeForm.getAttribute('data-floor-url'), { name: name.trim() }).then(function (res) {
-            if (!res.success) { alert(res.message || 'خطا'); return; }
-            data.floors.push({ id: res.id, name: res.name });
-            fillFloors(res.id);
-            fillZones();
-            renderSpots();
-            showPlan();
-        }).catch(function () { alert('خطا در ارتباط با سرور.'); });
+        window.NfcDialog.prompt('نام طبقه جدید (مثلاً: همکف، طبقه ۲، زیرزمین):').then(function (name) {
+            if (!name || !name.trim()) return;
+            postJson(placeForm.getAttribute('data-floor-url'), { name: name.trim() }).then(function (res) {
+                if (!res.success) { window.NfcDialog.alert(res.message || 'خطا'); return; }
+                data.floors.push({ id: res.id, name: res.name });
+                fillFloors(res.id);
+                fillZones();
+                renderSpots();
+                showPlan();
+            }).catch(function () { window.NfcDialog.alert('خطا در ارتباط با سرور.'); });
+        });
     });
 
     placeForm.querySelector('.js-add-zone').addEventListener('click', function () {
         const fid = parseInt(floorSel.value, 10) || 0;
-        if (!fid) { alert('ابتدا طبقه را انتخاب یا اضافه کنید.'); return; }
-        const name = prompt('نام بخش جدید در این طبقه (مثلاً: لابی، رستوران، راهروی غربی):');
-        if (!name || !name.trim()) return;
-        postJson(placeForm.getAttribute('data-zone-url'), { name: name.trim(), floor_id: fid }).then(function (res) {
-            if (!res.success) { alert(res.message || 'خطا'); return; }
-            data.zones.push({ id: res.id, floor_id: fid, name: res.name });
-            fillZones(res.id);
-            renderSpots();
-        }).catch(function () { alert('خطا در ارتباط با سرور.'); });
+        if (!fid) { window.NfcDialog.alert('ابتدا طبقه را انتخاب یا اضافه کنید.'); return; }
+        window.NfcDialog.prompt('نام بخش جدید در این طبقه (مثلاً: لابی، رستوران، راهروی غربی):').then(function (name) {
+            if (!name || !name.trim()) return;
+            postJson(placeForm.getAttribute('data-zone-url'), { name: name.trim(), floor_id: fid }).then(function (res) {
+                if (!res.success) { window.NfcDialog.alert(res.message || 'خطا'); return; }
+                data.zones.push({ id: res.id, floor_id: fid, name: res.name });
+                fillZones(res.id);
+                renderSpots();
+            }).catch(function () { window.NfcDialog.alert('خطا در ارتباط با سرور.'); });
+        });
     });
 
     // انتخاب محل نقطه روی پلان طبقه (در صورت وجود پلان یا کروکی)

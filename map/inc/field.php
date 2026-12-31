@@ -15,9 +15,9 @@ if (!defined('APP_INIT')) {
  */
 function field_modes() {
     return [
-        'install' => ['label' => 'نصب', 'icon' => '📍'],
-        'verify' => ['label' => 'تأیید', 'icon' => '✔️'],
-        'collect' => ['label' => 'جمع‌آوری', 'icon' => '📦'],
+        'install' => ['label' => 'نصب', 'icon' => 'pin'],
+        'verify' => ['label' => 'تأیید', 'icon' => 'check'],
+        'collect' => ['label' => 'جمع‌آوری', 'icon' => 'box'],
     ];
 }
 
@@ -262,7 +262,7 @@ function handle_field_routes($pdo, $adminPath, $me) {
                 $pdo->rollBack();
                 throw $ex;
             }
-            flash_set(count($ids) ? 'warning' : 'success', count($ids) ? fa_num(count($ids)) . ' تگ جمع‌آوری‌نشده به‌عنوان «گم‌شده» ثبت شد.' : 'همه تگ‌ها جمع‌آوری شده‌اند. 🎉', count($ids) ? 'warning' : 'success');
+            flash_set(count($ids) ? 'warning' : 'success', count($ids) ? fa_num(count($ids)) . ' تگ جمع‌آوری‌نشده به‌عنوان «گم‌شده» ثبت شد.' : 'همه تگ‌ها جمع‌آوری شده‌اند.', count($ids) ? 'warning' : 'success');
         }
         redirect_to(path_url('/admin/field/event/' . (int)$em[1] . '?filter=missing'));
     }
@@ -353,7 +353,7 @@ function handle_field_routes($pdo, $adminPath, $me) {
             } else {
                 $pdo->prepare("UPDATE tags SET status = 'collected', collected_at = :n, collected_by = :u WHERE id = :id")->execute(['n' => $now, 'u' => $uid, 'id' => $tagId]);
                 tag_log_add($pdo, $tagId, $eventId, $uid, 'collected');
-                flash_set('success', '📦 تگ «' . $tag['name'] . '» جمع‌آوری شد.', 'success');
+                flash_set('success', 'تگ «' . $tag['name'] . '» جمع‌آوری شد.', 'success');
             }
         } elseif ($action === 'missing') {
             $pdo->prepare("UPDATE tags SET status = 'missing' WHERE id = :id")->execute(['id' => $tagId]);
@@ -395,7 +395,7 @@ function handle_field_routes($pdo, $adminPath, $me) {
                     $pdo->rollBack();
                     throw $ex;
                 }
-                flash_set('success', '♻️ این تگ اکنون جایگزین «' . $target['name'] . '» است (ثبت‌ها و محل آن حفظ شد). آن را در همان نقطه نصب کنید و تگ خراب را بردارید؛ تأیید نصب باید دوباره انجام شود.', 'success');
+                flash_set('success', 'این تگ اکنون جایگزین «' . $target['name'] . '» است (ثبت‌ها و محل آن حفظ شد). آن را در همان نقطه نصب کنید و تگ خراب را بردارید؛ تأیید نصب باید دوباره انجام شود.', 'success');
                 redirect_to(path_url('/' . $code));
             }
         } elseif ($action === 'unassign') {
@@ -476,7 +476,7 @@ function field_action_verify($pdo, $tag, $userId, $now) {
     if ($error !== null) {
         flash_set('error', $error, 'error');
     } else {
-        flash_set('success', '✔️ تگ «' . $tag['name'] . '» تأیید شد.', 'success');
+        flash_set('success', 'تگ «' . $tag['name'] . '» تأیید شد.', 'success');
     }
 }
 
@@ -603,7 +603,7 @@ function field_action_place($pdo, $tag, $me, $now) {
     field_store_photos($pdo, $spot, true);
 
     $spot = get_spot_full($pdo, $spotId);
-    $msg = '📍 تگ «' . $tag['name'] . '» در «' . $spot['floor_name'] . ' › ' . $spot['zone_name'] . ' › ' . $spot['name'] . '» نصب شد.';
+    $msg = 'تگ «' . $tag['name'] . '» در «' . $spot['floor_name'] . ' › ' . $spot['zone_name'] . ' › ' . $spot['name'] . '» نصب شد.';
     if (empty($spot['photo_near']) || empty($spot['photo_wide'])) {
         $msg .= ' پیشنهاد: هر دو عکس (نزدیک و باز) را برای این نقطه ثبت کنید.';
     }
@@ -802,9 +802,10 @@ function field_in_assignment($assignment, $floorId, $zoneId) {
  */
 function field_save_assignment($pdo, $eventId) {
     $userId = isset($_POST['user_id']) ? (int)$_POST['user_id'] : 0;
-    $uChk = $pdo->prepare('SELECT username FROM admins WHERE id = :id AND is_active = 1');
+    $uChk = $pdo->prepare('SELECT username, role, all_events FROM admins WHERE id = :id AND is_active = 1');
     $uChk->execute(['id' => $userId]);
-    $uname = $uChk->fetchColumn();
+    $uRow = $uChk->fetch();
+    $uname = $uRow ? $uRow['username'] : false;
     $uChk->closeCursor();
     $ev = $pdo->prepare('SELECT venue_id FROM events WHERE id = :id');
     $ev->execute(['id' => $eventId]);
@@ -837,6 +838,11 @@ function field_save_assignment($pdo, $eventId) {
                 $ins->execute(['e' => $eventId, 'u' => $userId, 'f' => null, 'z' => $z]);
                 $n++;
             }
+        }
+        // کسی که محدوده کار می‌گیرد باید خود رویداد را هم ببیند
+        if ($n > 0 && $uRow['role'] === 'placer' && (int)$uRow['all_events'] !== 1
+            && db_val($pdo, 'SELECT user_id FROM event_access WHERE event_id = :e AND user_id = :u', ['e' => $eventId, 'u' => $userId]) === null) {
+            db_run($pdo, 'INSERT INTO event_access (event_id, user_id) VALUES (:e, :u)', ['e' => $eventId, 'u' => $userId]);
         }
         $pdo->commit();
     } catch (Exception $ex) {

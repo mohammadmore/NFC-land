@@ -21,7 +21,7 @@ if (isset($argv[1]) && $argv[1] === 'mysql') {
 $app = new App($mysql);
 register_shutdown_function(function () use ($app) { $app->cleanup(); });
 $app->start();
-$ADMIN_PASS = 'Passw0rd!x';
+$ADMIN_PASS = 'Studio!Test2026';
 
 // ------------------------------------------------------------------
 section('نصب تازه');
@@ -45,6 +45,9 @@ check('رمز تغییر کرد', $a->endsWith('/admin/events'), $a->text());
 check('فایل رمز اولیه پاک شد', !is_file($app->dir . '/map/data/initial-password.php'));
 
 // ------------------------------------------------------------------
+if (!$mysql) {
+    check('نام فایل پایگاه‌داده نصب تازه قابل حدس نیست', (bool)preg_match('/database-[0-9a-f]{32}\.sqlite$/', $app->dbFile()), $app->dbFile());
+}
 section('ساخت رویداد، رنگ، تیم، تگ و محل');
 $a->post('/admin/events/create', ['name' => 'رویداد "تست" & <b>', 'positions_count' => 3, 'is_active' => 1, 'show_result_to_scanner' => 1]);
 preg_match('#/events/(\d+)#', $a->url, $m);
@@ -257,17 +260,30 @@ $bid = $app->val("SELECT MAX(id) FROM claim_backups WHERE event_id=$rid");
 $a->post("/admin/events/$rid/backups/$bid/restore");
 check('بازگردانی دقیقاً همان ثبت‌ها را برمی‌گرداند', $before == $app->rows("SELECT tag_id, team_id, `rank`, created_at FROM claims WHERE tag_id IN (SELECT id FROM tags WHERE event_id=$rid) ORDER BY tag_id, `rank`"), $a->text());
 $a->post('/admin/backup', []);
-if ($mysql) {
-    check('پشتیبان کامل در MySQL خطای سرور نمی‌دهد', $a->status < 500, $a->status);
-} else {
-    $tmp = tempnam(sys_get_temp_dir(), 'nfcbk');
-    file_put_contents($tmp, $a->body);
-    $bk = new PDO('sqlite:' . $tmp);
-    check('فایل پشتیبان کامل سالم است', $bk->query('PRAGMA integrity_check')->fetchColumn() === 'ok' && (int)$bk->query('SELECT COUNT(*) FROM events')->fetchColumn() === (int)$app->val('SELECT COUNT(*) FROM events'));
-    $bk = null;
-    unlink($tmp);
-    check('فایل موقت پشتیبان روی سرور نمی‌ماند', !glob($app->dir . '/map/data/backup*'));
+$tmp = tempnam(sys_get_temp_dir(), 'nfcbk');
+file_put_contents($tmp, $a->body);
+$zip = new ZipArchive();
+$ok = $zip->open($tmp) === true;
+$names = [];
+$dbCopy = null;
+for ($i = 0; $ok && $i < $zip->numFiles; $i++) {
+    $names[] = $zip->getNameIndex($i);
+    if (substr(end($names), -7) === '.sqlite') {
+        $dbCopy = $tmp . '.sqlite';
+        file_put_contents($dbCopy, $zip->getFromIndex($i));
+    }
 }
+check('پشتیبان عکس‌ها را هم دارد', (bool)preg_grep('#^data/photos/.+#', $names), array_slice($names, 0, 8));
+if ($mysql) {
+    check('پشتیبان MySQL می‌گوید پایگاه‌داده جداست', $dbCopy === null && strpos($zip->getFromName('README.txt'), 'MySQL') !== false);
+} else {
+    $bk = new PDO('sqlite:' . $dbCopy);
+    check('پایگاه‌داده داخل پشتیبان سالم است', $bk->query('PRAGMA integrity_check')->fetchColumn() === 'ok' && (int)$bk->query('SELECT COUNT(*) FROM events')->fetchColumn() === (int)$app->val('SELECT COUNT(*) FROM events'));
+    $bk = null;
+    unlink($dbCopy);
+}
+unlink($tmp);
+check('فایل موقت پشتیبان روی سرور نمی‌ماند', !glob($app->dir . '/map/data/backup*'));
 
 // ------------------------------------------------------------------
 section('ذخیره گروهی بیش از ۵۰۰ تگ');
@@ -350,19 +366,20 @@ $pub = $app->browser()->get("/board/$board/data");
 check('لیدربورد عمومی', json_decode($pub->body, true)['success'] === true);
 
 (function () use ($app, $a) { require __DIR__ . '/features.php'; })();
+(function () use ($app, $a, $ADMIN_PASS) { $adminPass = $ADMIN_PASS; require __DIR__ . '/security.php'; })();
 
 // ------------------------------------------------------------------
 section('ورود، نشست و خروج');
 $p = $app->browser();
 $p->login('placer1', $temp);
-$p->post('/admin/password', ['current_password' => $temp, 'new_password' => 'placerPass3', 'confirm_password' => 'placerPass3']);
+$p->post('/admin/password', ['current_password' => $temp, 'new_password' => 'Nassab-2026-a', 'confirm_password' => 'Nassab-2026-a']);
 $p->get('/admin/users');
 check('نصاب به بخش کاربران دسترسی ندارد', !$p->endsWith('/admin/users') || $p->status !== 200, $p->url);
 $p->post("$E/reset-claims");
 check('نصاب نمی‌تواند ثبت‌ها را پاک کند', (int)$app->val("SELECT COUNT(*) FROM claims WHERE tag_id={$tags[0]['id']}") === 3);
 $p2 = $app->browser();
-$p2->login('placer1', 'placerPass3');
-$p2->post('/admin/password', ['current_password' => 'placerPass3', 'new_password' => 'placerPass4', 'confirm_password' => 'placerPass4']);
+$p2->login('placer1', 'Nassab-2026-a');
+$p2->post('/admin/password', ['current_password' => 'Nassab-2026-a', 'new_password' => 'Nassab-2026-b', 'confirm_password' => 'Nassab-2026-b']);
 $p->get('/admin/field');
 check('تغییر رمز، نشست‌های دیگر همان کاربر را می‌بندد', $p->endsWith('/admin/login'), $p->url);
 $p2->get('/admin/field');
@@ -479,6 +496,8 @@ $s->get('/admin/login');
 $tk = preg_match('/name="csrf_token" value="([0-9a-f]+)"/', $s->body, $m) ? $m[1] : '';
 $ch = $s->handle('POST', $app->base . '/admin/login', ['username' => 'admin', 'password' => $ADMIN_PASS, 'csrf_token' => $tk], []);
 $s->absorb($ch, curl_exec($ch));
+$s->get('/admin/login');
+check('پس از ورود با HTTPS، HSTS فرستاده می‌شود', isset($s->responseHeaders['strict-transport-security']));
 check('پس از ورود با HTTPS، بازدید HTTP منتقل می‌شود', strpos($raw(), 'https://127.0.0.1') === 0, $raw());
 
 $log = is_file($app->dir . '/server.log') ? file_get_contents($app->dir . '/server.log') : '';

@@ -15,7 +15,6 @@ if (!defined('APP_INIT')) {
     <meta name="robots" content="noindex, nofollow">
     <title><?= e($page_title) ?></title>
     <link rel="stylesheet" href="<?= e(asset_url('/assets/style.css')) ?>">
-    <link rel="stylesheet" href="<?= e(asset_url('/assets/theme.css')) ?>">
     <style><?= brand_css_vars(event_brand_palette($event)) ?></style>
 </head>
 <body class="print-page">
@@ -27,7 +26,7 @@ if (!defined('APP_INIT')) {
         </div>
         <label><input type="checkbox" id="optShowUrl" checked> نمایش لینک</label>
         <label><input type="checkbox" id="optLarge"> برچسب بزرگ</label>
-        <button type="button" class="btn btn-primary" id="btnPrint">🖨️ چاپ</button>
+        <button type="button" class="btn btn-primary" id="btnPrint"><?= ic('print') ?> چاپ</button>
         <a href="<?= e(path_url('/admin/events/' . $event['id'] . '?tab=tags')) ?>" class="btn btn-secondary">بازگشت</a>
     </div>
 

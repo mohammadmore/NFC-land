@@ -16,7 +16,8 @@ if (!defined('APP_INIT')) {
 // با مقدار 'sqlite' نیازی به ساخت دیتابیس در cPanel نیست و خودبه‌خود ساخته می‌شود.
 // برای استفاده از دیتابیس MySQL در cPanel، مقدار DB_DRIVER را به 'mysql' تغییر دهید.
 define('DB_DRIVER', 'sqlite'); 
-define('DB_PATH', __DIR__ . '/../data/database.sqlite');
+// نام فایل در نصب تازه خودکار و تصادفی است. فقط اگر می‌خواهید فایل جای دیگری باشد (مثلاً بیرون از public_html)، خط زیر را فعال کنید:
+// define('DB_PATH', '/home/USER/nfc-data/database.sqlite');
 
 // تنظیمات پایگاه‌داده MySQL / MariaDB (در صورت تنظیم DB_DRIVER روی 'mysql')
 define('DB_HOST', 'localhost');

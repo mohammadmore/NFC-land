@@ -29,7 +29,7 @@ foreach ($structure['zones'] as $z) {
         <span class="separator">/</span>
         <span class="current">تقسیم کار</span>
     </div>
-    <h1 class="page-title">👥 تقسیم کار و گزارش نصاب‌ها</h1>
+    <h1 class="page-title"><?= ic('users') ?> تقسیم کار و گزارش نصاب‌ها</h1>
     <p class="text-muted">برای هر نفر طبقه‌ها یا بخش‌هایی را که مسئول آن است مشخص کنید. نصاب در نقشه رویداد فیلتر «کارهای من» و برگه چاپی محدوده خودش را می‌بیند. (تخصیص فقط راهنماست و مانع کار در بخش‌های دیگر نمی‌شود.)</p>
 </div>
 
@@ -40,7 +40,7 @@ foreach ($structure['zones'] as $z) {
 <?php endif; ?>
 
 <div class="card mb-4">
-    <div class="card-header"><h2 class="card-title">📊 گزارش فعالیت در این رویداد</h2></div>
+    <div class="card-header"><h2 class="card-title"><?= ic('chart') ?> گزارش فعالیت در این رویداد</h2></div>
     <div class="card-body p-0">
         <div class="table-responsive">
             <table class="table">
@@ -51,11 +51,11 @@ foreach ($structure['zones'] as $z) {
                     <?php foreach ($staff as $u): $uid = (int)$u['id']; $a = isset($activity[$uid]) ? $activity[$uid] : null; $as = isset($assign[$uid]) ? $assign[$uid] : null; ?>
                         <tr>
                             <td class="font-bold"><?= e($u['display_name'] ?: $u['username']) ?> <small class="text-muted">(<?= e(staff_roles()[$u['role']]) ?>)</small></td>
-                            <td style="font-size: 0.85rem;">
+                            <td class="small-note">
                                 <?php if (!$as): ?><span class="text-muted">همه</span><?php else:
                                     $parts = [];
-                                    foreach (array_keys($as['floors']) as $fid) { if (isset($floorName[$fid])) $parts[] = '🏢 ' . $floorName[$fid]; }
-                                    foreach (array_keys($as['zones']) as $zid) { if (isset($zoneName[$zid])) $parts[] = '🚪 ' . $zoneName[$zid]; }
+                                    foreach (array_keys($as['floors']) as $fid) { if (isset($floorName[$fid])) $parts[] = $floorName[$fid]; }
+                                    foreach (array_keys($as['zones']) as $zid) { if (isset($zoneName[$zid])) $parts[] = $zoneName[$zid]; }
                                     echo e(implode('، ', $parts));
                                 endif; ?>
                             </td>
@@ -64,7 +64,7 @@ foreach ($structure['zones'] as $z) {
                             <td><?= fa_num($a ? (int)$a['collected'] : 0) ?></td>
                             <td><?= fa_num($a ? (int)$a['replaced'] : 0) ?></td>
                             <td><?= !empty($missing_by[$uid]) ? '<span class="badge badge-danger">' . fa_num($missing_by[$uid]) . '</span>' : fa_num(0) ?></td>
-                            <td style="font-size: 0.85rem;"><?= $a ? e(format_jalali($a['last_at'])) : '—' ?></td>
+                            <td class="small-note"><?= $a ? e(format_jalali($a['last_at'])) : '—' ?></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
@@ -84,7 +84,7 @@ foreach ($structure['zones'] as $z) {
                     <input type="hidden" name="user_id" value="<?= $uid ?>">
                     <?php foreach ($structure['floors'] as $f): $fid = (int)$f['id']; ?>
                         <div class="assign-floor">
-                            <label class="font-bold"><input type="checkbox" name="floors[]" value="<?= $fid ?>" <?= isset($as['floors'][$fid]) ? 'checked' : '' ?>> 🏢 کل <?= e($f['name']) ?></label>
+                            <label class="font-bold"><input type="checkbox" name="floors[]" value="<?= $fid ?>" <?= isset($as['floors'][$fid]) ? 'checked' : '' ?>> <?= ic('building') ?> کل <?= e($f['name']) ?></label>
                             <?php if (!empty($zonesByFloor[$fid])): ?>
                                 <div class="assign-zones">
                                     <?php foreach ($zonesByFloor[$fid] as $z): ?>

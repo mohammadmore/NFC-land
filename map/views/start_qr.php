@@ -16,7 +16,6 @@ $full = url('/start/' . $event['start_token']);
     <meta name="robots" content="noindex, nofollow">
     <title><?= e($event['name']) ?></title>
     <link rel="stylesheet" href="<?= e(asset_url('/assets/style.css')) ?>">
-    <link rel="stylesheet" href="<?= e(asset_url('/assets/features.css')) ?>">
 </head>
 <body class="print-page poster-page">
     <div class="poster">
@@ -25,7 +24,7 @@ $full = url('/start/' . $event['start_token']);
         <p><?= e(t('برای شروع، این کد را با دوربین گوشی اسکن کنید')) ?></p>
         <div class="print-qr poster-qr" data-url="<?= e($full) ?>"></div>
         <p class="dir-ltr poster-url"><?= e($full) ?></p>
-        <button type="button" class="btn btn-primary no-print" data-print>🖨️ <?= e(t('چاپ')) ?></button>
+        <button type="button" class="btn btn-primary no-print" data-print><?= ic('print') ?> <?= e(t('چاپ')) ?></button>
     </div>
     <script src="<?= e(asset_url('/assets/vendor/qrcode.js')) ?>"></script>
     <script src="<?= e(asset_url('/assets/print.js')) ?>"></script>
