@@ -36,6 +36,24 @@ function get_event_leaderboard($pdo, $eventId) {
     $stmt->execute(['event_id' => $eventId]);
     $teams = $stmt->fetchAll();
 
+    // امتیاز داور و امتیاز رسیدن پس از پر شدن ظرفیت
+    $adj = [];
+    foreach (db_all($pdo, 'SELECT team_id, SUM(points) AS p FROM score_adjustments WHERE event_id = :e GROUP BY team_id', ['e' => (int)$eventId]) as $r) {
+        $adj[(int)$r['team_id']] = (int)$r['p'];
+    }
+    $late = [];
+    foreach (db_all($pdo, 'SELECT v.team_id, COUNT(*) AS n FROM late_visits v INNER JOIN tags t ON t.id = v.tag_id WHERE t.event_id = :e GROUP BY v.team_id', ['e' => (int)$eventId]) as $r) {
+        $late[(int)$r['team_id']] = (int)$r['n'];
+    }
+    $latePoints = (int)db_val($pdo, 'SELECT late_points FROM events WHERE id = :e', ['e' => (int)$eventId]);
+    foreach ($teams as &$t) {
+        $id = (int)$t['team_id'];
+        $t['adjust_points'] = isset($adj[$id]) ? $adj[$id] : 0;
+        $t['late_count'] = isset($late[$id]) ? $late[$id] : 0;
+        $t['total_points'] = (int)$t['total_points'] + $t['adjust_points'] + $t['late_count'] * $latePoints;
+    }
+    unset($t);
+
     // مرتب‌سازی در PHP برای سازگاری بدون ابهام با قوانین خاص مرتب‌سازی
     usort($teams, function($a, $b) {
         // ۱. مجموع امتیاز
@@ -141,7 +159,7 @@ function delete_claim_and_reorder($pdo, $claimId, $eventId) {
 
         // یافتن ثبت و اطمینان از تعلق آن به همین رویداد
         $stmt = $pdo->prepare('
-            SELECT cl.id, cl.tag_id
+            SELECT cl.id, cl.tag_id, cl.photo
             FROM claims cl
             INNER JOIN tags tg ON tg.id = cl.tag_id
             WHERE cl.id = :id AND tg.event_id = :event_id
@@ -164,6 +182,7 @@ function delete_claim_and_reorder($pdo, $claimId, $eventId) {
         renumber_tag_claims($pdo, $tagId);
 
         $pdo->commit();
+        delete_claim_photo($claim['photo']);
         return true;
     } catch (Exception $e) {
         if ($pdo->inTransaction()) {
@@ -218,7 +237,7 @@ function delete_team_and_reorder($pdo, $teamId, $eventId) {
 /**
  * کپی کامل رویداد با کدهای تگ جدید
  */
-function duplicate_event($pdo, $sourceEventId) {
+function duplicate_event($pdo, $sourceEventId, $newName = null, $withTeams = true) {
     try {
         begin_write($pdo);
 
@@ -233,7 +252,7 @@ function duplicate_event($pdo, $sourceEventId) {
         }
 
         // ساخت رویداد جدید
-        $newName = 'کپی از ' . $srcEvent['name'];
+        $newName = $newName !== null ? $newName : 'کپی از ' . $srcEvent['name'];
         $nowUtc = gmdate('Y-m-d H:i:s');
         $insEv = $pdo->prepare('
             INSERT INTO events (name, positions_count, show_result_to_scanner, is_active, logo_tint_mode, public_board, board_token, lock_device_team, require_team_pin, only_placed_tags, venue_id, brand_1, brand_2, brand_3, created_at)
@@ -255,6 +274,18 @@ function duplicate_event($pdo, $sourceEventId) {
             'created' => $nowUtc,
         ]);
         $newEventId = (int)$pdo->lastInsertId();
+        // زمان، تأیید مشتری و وضعیت الگو عمداً کپی نمی‌شوند
+        db_run($pdo, 'UPDATE events SET start_token = :st, board_token = :bt, intro_text = :i, messages_text = :m, footer_text = :f, show_credit = :sc, multi_lang = :ml, ordered_route = :o, late_points = :lp, client_name = :cn WHERE id = :id', [
+            'st' => generate_board_token(), 'bt' => generate_board_token(), 'i' => $srcEvent['intro_text'], 'm' => $srcEvent['messages_text'], 'f' => $srcEvent['footer_text'],
+            'sc' => (int)$srcEvent['show_credit'], 'ml' => (int)$srcEvent['multi_lang'], 'o' => (int)$srcEvent['ordered_route'], 'lp' => (int)$srcEvent['late_points'],
+            'cn' => $srcEvent['client_name'], 'id' => $newEventId,
+        ]);
+        if (!empty($srcEvent['font_path']) && is_file(dirname(__DIR__) . '/' . $srcEvent['font_path'])) {
+            $newFont = 'assets/uploads/font_' . $newEventId . '_' . bin2hex(random_bytes(8)) . '.woff2';
+            if (@copy(dirname(__DIR__) . '/' . $srcEvent['font_path'], dirname(__DIR__) . '/' . $newFont)) {
+                db_run($pdo, 'UPDATE events SET font_path = :p WHERE id = :id', ['p' => $newFont, 'id' => $newEventId]);
+            }
+        }
 
         // کپی فایل لوگو با نام جدید (تا حذف لوگوی یک رویداد روی دیگری اثر نگذارد)
         $copiedLogoAbs = null;
@@ -307,7 +338,7 @@ function duplicate_event($pdo, $sourceEventId) {
         // کپی تیم‌ها
         $teamsStmt = $pdo->prepare('SELECT name FROM teams WHERE event_id = :event_id ORDER BY id ASC');
         $teamsStmt->execute(['event_id' => $sourceEventId]);
-        $teams = $teamsStmt->fetchAll();
+        $teams = $withTeams ? $teamsStmt->fetchAll() : [];
         $insTeam = $pdo->prepare('INSERT INTO teams (event_id, name, pin) VALUES (:eid, :name, :pin)');
         foreach ($teams as $tm) {
             $insTeam->execute([
@@ -318,13 +349,13 @@ function duplicate_event($pdo, $sourceEventId) {
         }
 
         // کپی تگ‌ها با کدهای تصادفی جدید
-        $tagsStmt = $pdo->prepare('SELECT name, color_id FROM tags WHERE event_id = :event_id ORDER BY id ASC');
+        $tagsStmt = $pdo->prepare('SELECT name, color_id, route_order, hint, question, answer, photo_task FROM tags WHERE event_id = :event_id ORDER BY id ASC');
         $tagsStmt->execute(['event_id' => $sourceEventId]);
         $tags = $tagsStmt->fetchAll();
 
         $insTag = $pdo->prepare('
-            INSERT INTO tags (event_id, name, color_id, code, created_at) 
-            VALUES (:eid, :name, :cid, :code, :created)
+            INSERT INTO tags (event_id, name, color_id, code, created_at, route_order, hint, question, answer, photo_task)
+            VALUES (:eid, :name, :cid, :code, :created, :ro, :hint, :q, :a, :pt)
         ');
         foreach ($tags as $tg) {
             $newColorId = (!empty($tg['color_id']) && isset($colorMap[$tg['color_id']])) ? $colorMap[$tg['color_id']] : null;
@@ -335,6 +366,11 @@ function duplicate_event($pdo, $sourceEventId) {
                 'cid' => $newColorId,
                 'code' => $newCode,
                 'created' => $nowUtc,
+                'ro' => (int)$tg['route_order'],
+                'hint' => $tg['hint'],
+                'q' => $tg['question'],
+                'a' => $tg['answer'],
+                'pt' => $tg['photo_task'],
             ]);
         }
 
@@ -431,10 +467,12 @@ define('CLAIM_BACKUPS_KEEP', 20);
  */
 function backup_event_claims($pdo, $eventId, $userId, $reason) {
     $claims = [];
-    foreach (db_all($pdo, 'SELECT cl.tag_id, cl.team_id, cl.`rank` AS claim_rank, cl.created_at FROM claims cl INNER JOIN tags tg ON tg.id = cl.tag_id WHERE tg.event_id = :e ORDER BY cl.tag_id, cl.`rank`', ['e' => (int)$eventId]) as $c) {
-        $claims[] = [(int)$c['tag_id'], (int)$c['team_id'], (int)$c['claim_rank'], $c['created_at']];
+    foreach (db_all($pdo, 'SELECT cl.tag_id, cl.team_id, cl.`rank` AS claim_rank, cl.created_at, cl.photo FROM claims cl INNER JOIN tags tg ON tg.id = cl.tag_id WHERE tg.event_id = :e ORDER BY cl.tag_id, cl.`rank`', ['e' => (int)$eventId]) as $c) {
+        $claims[] = [(int)$c['tag_id'], (int)$c['team_id'], (int)$c['claim_rank'], $c['created_at'], $c['photo']];
     }
-    if (empty($claims)) {
+    $visits = db_all($pdo, 'SELECT v.tag_id, v.team_id, v.created_at FROM late_visits v INNER JOIN tags t ON t.id = v.tag_id WHERE t.event_id = :e', ['e' => (int)$eventId]);
+    $adjust = db_all($pdo, 'SELECT team_id, points, reason, created_by, created_at FROM score_adjustments WHERE event_id = :e ORDER BY id', ['e' => (int)$eventId]);
+    if (empty($claims) && empty($visits) && empty($adjust)) {
         return 0;
     }
     $locks = [];
@@ -445,7 +483,7 @@ function backup_event_claims($pdo, $eventId, $userId, $reason) {
         'e' => (int)$eventId,
         'r' => $reason,
         'n' => count($claims),
-        'p' => json_encode(['claims' => $claims, 'locks' => $locks]),
+        'p' => json_encode(['claims' => $claims, 'locks' => $locks, 'visits' => $visits, 'adjust' => $adjust]),
         'u' => $userId ? (int)$userId : null,
         'c' => gmdate('Y-m-d H:i:s'),
     ]);
@@ -459,6 +497,8 @@ function backup_event_claims($pdo, $eventId, $userId, $reason) {
 function clear_event_claims($pdo, $eventId) {
     db_run($pdo, 'DELETE FROM claims WHERE tag_id IN (SELECT id FROM tags WHERE event_id = :e)', ['e' => (int)$eventId]);
     db_run($pdo, 'DELETE FROM device_locks WHERE event_id = :e', ['e' => (int)$eventId]);
+    db_run($pdo, 'DELETE FROM late_visits WHERE tag_id IN (SELECT id FROM tags WHERE event_id = :e)', ['e' => (int)$eventId]);
+    db_run($pdo, 'DELETE FROM score_adjustments WHERE event_id = :e', ['e' => (int)$eventId]);
 }
 
 /**
@@ -498,7 +538,7 @@ function restore_event_claims($pdo, $eventId, $backupId, $userId) {
 
         $tagIds = array_flip(array_column(db_all($pdo, 'SELECT id FROM tags WHERE event_id = :e', ['e' => (int)$eventId]), 'id'));
         $teamIds = array_flip(array_column(db_all($pdo, 'SELECT id FROM teams WHERE event_id = :e', ['e' => (int)$eventId]), 'id'));
-        $ins = $pdo->prepare('INSERT INTO claims (tag_id, team_id, `rank`, created_at) VALUES (:t, :m, :r, :c)');
+        $ins = $pdo->prepare('INSERT INTO claims (tag_id, team_id, `rank`, created_at, photo) VALUES (:t, :m, :r, :c, :p)');
         $nextRank = [];
         $restored = 0;
         foreach ($data['claims'] as $c) {
@@ -507,13 +547,25 @@ function restore_event_claims($pdo, $eventId, $backupId, $userId) {
                 continue;
             }
             $nextRank[$c[0]] = isset($nextRank[$c[0]]) ? $nextRank[$c[0]] + 1 : 1;
-            $ins->execute(['t' => (int)$c[0], 'm' => (int)$c[1], 'r' => $nextRank[$c[0]], 'c' => $c[3]]);
+            $ins->execute(['t' => (int)$c[0], 'm' => (int)$c[1], 'r' => $nextRank[$c[0]], 'c' => $c[3], 'p' => isset($c[4]) ? $c[4] : null]);
             $restored++;
         }
         $insLock = $pdo->prepare('INSERT INTO device_locks (event_id, device_hash, team_id, created_at) VALUES (:e, :h, :m, :c)');
         foreach ($data['locks'] as $l) {
             if (isset($teamIds[$l[1]])) {
                 $insLock->execute(['e' => (int)$eventId, 'h' => $l[0], 'm' => (int)$l[1], 'c' => $l[2]]);
+            }
+        }
+        foreach (isset($data['visits']) ? $data['visits'] : [] as $v) {
+            if (isset($tagIds[$v['tag_id']], $teamIds[$v['team_id']])) {
+                db_run($pdo, 'INSERT INTO late_visits (tag_id, team_id, created_at) VALUES (:t, :m, :c)', ['t' => (int)$v['tag_id'], 'm' => (int)$v['team_id'], 'c' => $v['created_at']]);
+            }
+        }
+        foreach (isset($data['adjust']) ? $data['adjust'] : [] as $v) {
+            if (isset($teamIds[$v['team_id']])) {
+                db_run($pdo, 'INSERT INTO score_adjustments (event_id, team_id, points, reason, created_by, created_at) VALUES (:e, :m, :p, :r, :u, :c)', [
+                    'e' => (int)$eventId, 'm' => (int)$v['team_id'], 'p' => (int)$v['points'], 'r' => $v['reason'], 'u' => $v['created_by'], 'c' => $v['created_at'],
+                ]);
             }
         }
         // نسخه قدیمی ممکن است جایگاه‌های بیشتری از تنظیم فعلی رویداد داشته باشد

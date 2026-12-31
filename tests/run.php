@@ -349,6 +349,8 @@ $board = $app->val("SELECT board_token FROM events WHERE id=$eid");
 $pub = $app->browser()->get("/board/$board/data");
 check('لیدربورد عمومی', json_decode($pub->body, true)['success'] === true);
 
+(function () use ($app, $a) { require __DIR__ . '/features.php'; })();
+
 // ------------------------------------------------------------------
 section('ورود، نشست و خروج');
 $p = $app->browser();

@@ -22,7 +22,7 @@ if (!defined('APP_INIT')) {
                 </div>
             <?php endif; ?>
 
-            <form method="POST" action="<?= e(path_url('/admin/login')) ?>" class="auth-form">
+            <form method="POST" action="<?= e(path_url('/admin/login')) ?>" class="auth-form js-login-form">
                 <?= csrf_field() ?>
 
                 <div class="form-group">

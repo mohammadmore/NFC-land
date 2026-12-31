@@ -8,20 +8,22 @@ if (!defined('APP_INIT')) {
 $isLoggedIn = function_exists('is_admin_logged_in') && is_admin_logged_in();
 $adminUser = isset($_SESSION['admin_username']) ? $_SESSION['admin_username'] : '';
 // صفحات عمومی شرکت‌کنندگان (اسکن تگ و لیدربورد عمومی) بدون هدر پنل مدیریت نمایش داده می‌شوند
+$brandEvent = isset($brand_event) && is_array($brand_event) ? $brand_event : [];
 $isPublicView = !empty($body_class) && (strpos($body_class, 'is-scan-view') !== false || strpos($body_class, 'is-board-view') !== false);
 ?>
 <!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="<?= e(current_lang()) ?>" dir="<?= current_lang() === 'en' ? 'ltr' : 'rtl' ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-    <title><?= isset($page_title) ? e($page_title) . ' | ' : '' ?>سامانه امتیازدهی تگ NFC</title>
+    <title><?= isset($page_title) ? e($page_title) . (empty($body_class) ? ' | ' : '') : '' ?><?= empty($body_class) ? 'سامانه امتیازدهی تگ NFC' : '' ?></title>
     <meta name="robots" content="noindex, nofollow">
     <?php $brandPalette = (isset($theme_palette) && is_array($theme_palette)) ? $theme_palette : default_brand_palette(); ?>
     <meta name="theme-color" content="<?= $isPublicView && strpos($body_class, 'is-scan-view') !== false ? '#0c0a1d' : e($brandPalette[2]) ?>">
     <link rel="stylesheet" href="<?= e(asset_url('/assets/style.css')) ?>">
     <link rel="stylesheet" href="<?= e(asset_url('/assets/theme.css')) ?>">
-    <style><?= brand_css_vars($brandPalette) ?></style>
+    <link rel="stylesheet" href="<?= e(asset_url('/assets/features.css')) ?>">
+    <style><?= brand_css_vars($brandPalette) ?><?= $isPublicView ? brand_font_css($brandEvent) : '' ?></style>
 </head>
 <body class="app-body<?= !empty($body_class) ? ' ' . e($body_class) : '' ?>">
     <?= liquid_background_html() ?>
@@ -39,12 +41,19 @@ $isPublicView = !empty($body_class) && (strpos($body_class, 'is-scan-view') !== 
             <nav class="header-nav">
                 <?php if (function_exists('is_admin_role') && is_admin_role()): ?>
                     <a href="<?= e(path_url('/admin/events')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'events') ? 'active' : '' ?>">رویدادها</a>
+                    <a href="<?= e(path_url('/admin/audit')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'audit') ? 'active' : '' ?>">تاریخچه</a>
                     <a href="<?= e(path_url('/admin/venues')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'venues') ? 'active' : '' ?>">محل‌ها</a>
                     <a href="<?= e(path_url('/admin/users')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'users') ? 'active' : '' ?>">کاربران</a>
+                <?php elseif (isset($_SESSION['admin_role']) && $_SESSION['admin_role'] === 'manager'): ?>
+                    <a href="<?= e(path_url('/admin/events')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'events') ? 'active' : '' ?>">رویدادها</a>
                 <?php endif; ?>
+                <?php if (isset($_SESSION['admin_role']) && $_SESSION['admin_role'] === 'client'): ?>
+                    <a href="<?= e(path_url('/admin/client')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'client') ? 'active' : '' ?>">رویداد من</a>
+                <?php else: ?>
                 <a href="<?= e(path_url('/admin/field')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'field') ? 'active' : '' ?>">کار میدانی</a>
+                <?php endif; ?>
                 <a href="<?= e(path_url('/admin/password')) ?>" class="nav-link <?= (isset($active_nav) && $active_nav === 'password') ? 'active' : '' ?>">تغییر رمز</a>
-                <form method="POST" action="<?= e(path_url('/admin/logout')) ?>" class="nav-logout-form">
+                <form method="POST" action="<?= e(path_url('/admin/logout')) ?>" class="nav-logout-form js-logout">
                     <?= csrf_field() ?>
                     <button type="submit" class="nav-link logout-link">خروج (<?= e($adminUser) ?>)</button>
                 </form>
@@ -52,6 +61,14 @@ $isPublicView = !empty($body_class) && (strpos($body_class, 'is-scan-view') !== 
             <?php endif; ?>
         </div>
     </header>
+    <?php endif; ?>
+
+    <?php if ($isPublicView && !empty($GLOBALS['app_lang_switch'])): ?>
+        <nav class="lang-switch" aria-label="Language">
+            <?php foreach (app_languages() as $lk => $ln): ?>
+                <a href="?lang=<?= e($lk) ?>" lang="<?= e($lk) ?>"<?= $lk === current_lang() ? ' aria-current="true"' : '' ?>><?= e($ln) ?></a>
+            <?php endforeach; ?>
+        </nav>
     <?php endif; ?>
 
     <main class="app-main">
@@ -88,7 +105,12 @@ $isPublicView = !empty($body_class) && (strpos($body_class, 'is-scan-view') !== 
 
     <footer class="app-footer">
         <div class="footer-container">
-            <p class="footer-credit-line1">Powered by Asva Studio</p>
+            <?php if ($isPublicView && !empty($brandEvent['footer_text'])): ?>
+                <p class="footer-credit-line1"><?= e($brandEvent['footer_text']) ?></p>
+            <?php endif; ?>
+            <?php if (!$isPublicView || !isset($brandEvent['show_credit']) || (int)$brandEvent['show_credit'] === 1): ?>
+                <p class="footer-credit-line1">Powered by Asva Studio</p>
+            <?php endif; ?>
             <?php if (!$isPublicView): ?>
                 <p class="footer-credit-line2">توسعه یافته توسط شرکت داده‌پردازان اسوا</p>
             <?php endif; ?>

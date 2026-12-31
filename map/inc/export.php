@@ -72,8 +72,6 @@ function output_csv($filename, $headers, $rows) {
  * @param int $eventId
  */
 function export_leaderboard_csv($pdo, $eventId) {
-    require_admin();
-
     $stmt = $pdo->prepare('SELECT id, name FROM events WHERE id = :id LIMIT 1');
     $stmt->execute(['id' => $eventId]);
     $event = $stmt->fetch();
@@ -113,8 +111,6 @@ function export_leaderboard_csv($pdo, $eventId) {
  * @param int $eventId
  */
 function export_claims_csv($pdo, $eventId) {
-    require_admin();
-
     $stmt = $pdo->prepare('SELECT id, name FROM events WHERE id = :id LIMIT 1');
     $stmt->execute(['id' => $eventId]);
     $event = $stmt->fetch();
@@ -175,8 +171,6 @@ function export_claims_csv($pdo, $eventId) {
  * @param int $eventId
  */
 function export_tags_csv($pdo, $eventId) {
-    require_admin();
-
     $stmt = $pdo->prepare('SELECT id, name FROM events WHERE id = :id LIMIT 1');
     $stmt->execute(['id' => $eventId]);
     $event = $stmt->fetch();
@@ -220,7 +214,6 @@ function export_tags_csv($pdo, $eventId) {
  * خروجی CSV تیم‌ها همراه با رمز هر تیم (برای تحویل رمزها به تیم‌ها)
  */
 function export_teams_csv($pdo, $event) {
-    require_admin();
     ensure_team_pins($pdo, $event['id']);
     $rows = [];
     $idx = 1;

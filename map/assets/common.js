@@ -33,4 +33,13 @@
     document.addEventListener('click', function (ev) {
         if (ev.target.closest('[data-print]')) window.print();
     });
+
+    // صفحه‌های آماده‌شده نصاب پس از خروج نباید روی گوشی بماند (صف کارهای ارسال‌نشده می‌ماند)
+    function clearField() {
+        if ('caches' in window) caches.delete('nfc-field');
+    }
+    document.addEventListener('submit', function (ev) {
+        if (ev.target.classList.contains('js-logout')) clearField();
+    });
+    if (document.querySelector('.js-login-form')) clearField();
 })();

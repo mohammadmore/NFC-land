@@ -126,6 +126,9 @@ require_once __DIR__ . '/inc/users.php';
 require_once __DIR__ . '/inc/images.php';
 require_once __DIR__ . '/inc/venues.php';
 require_once __DIR__ . '/inc/field.php';
+require_once __DIR__ . '/inc/lang.php';
+require_once __DIR__ . '/inc/game.php';
+require_once __DIR__ . '/inc/portal.php';
 
 // ارسال هدرهای امنیتی برای تمام پاسخ‌ها
 send_security_headers();
@@ -157,35 +160,46 @@ if ($uri === '') {
     redirect_to(path_url('/admin/login'));
 }
 
+// صفحه شروع، تیم من و حالت بدون اینترنت
+handle_public_routes($pdo, $uri);
+
 // ==============================================================================
 // لیدربورد عمومی (/board/<token>) - فقط در صورت فعال بودن توسط ادمین
 // ==============================================================================
-if (preg_match('#^board/([A-Za-z0-9_-]{22})(/data)?$#', $uri, $bMatch)) {
-    $bStmt = $pdo->prepare('SELECT id, name, logo_path, public_board, board_token, brand_1, brand_2, brand_3 FROM events WHERE board_token = :t LIMIT 1');
+if (preg_match('#^board/([A-Za-z0-9_-]{22})(/data|/display)?$#', $uri, $bMatch)) {
+    $bStmt = $pdo->prepare('SELECT * FROM events WHERE board_token = :t LIMIT 1');
     $bStmt->execute(['t' => $bMatch[1]]);
     $bEvent = $bStmt->fetch();
     $bStmt->closeCursor();
     if (!$bEvent || (int)$bEvent['public_board'] !== 1 || !hash_equals((string)$bEvent['board_token'], $bMatch[1])) {
         show_404();
     }
+    use_event_language($bEvent);
     $board = get_public_leaderboard($pdo, (int)$bEvent['id']);
-    if (!empty($bMatch[2])) {
+    $bSub = isset($bMatch[2]) ? $bMatch[2] : '';
+    if ($bSub === '/display') {
+        render_view('display', ['page_title' => $bEvent['name'], 'event' => $bEvent], null);
+        exit;
+    }
+    if ($bSub === '/data') {
         $out = [];
         foreach ($board as $row) {
             $out[] = [
                 'rank' => $row['rank'],
-                'rank_fa' => fa_num($row['rank']),
+                'rank_fa' => num_l($row['rank']),
+                'points' => $row['points'],
                 'team' => $row['team'],
-                'points_fa' => fa_num($row['points']),
-                'tags_fa' => fa_num($row['tags']),
+                'points_fa' => num_l($row['points']),
+                'tags_fa' => num_l($row['tags']),
                 'medal' => $row['medal'],
             ];
         }
         list($jd, $jt) = get_jalali_date_time_parts(gmdate('Y-m-d H:i:s'));
-        json_response(['success' => true, 'rows' => $out, 'updated_fa' => fa_num($jt)]);
+        json_response(['success' => true, 'rows' => $out, 'updated_fa' => num_l($jt), 'phase' => event_phase($bEvent), 'now' => time(),
+            'starts' => utc_ts($bEvent['starts_at']), 'ends' => utc_ts($bEvent['ends_at'])]);
     }
     render_view('board', [
-        'page_title' => 'جدول رده‌بندی - ' . $bEvent['name'],
+        'page_title' => t('جدول رده‌بندی') . ' - ' . $bEvent['name'],
         'board_event' => $bEvent,
         'board' => $board,
     ]);
@@ -241,6 +255,11 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
     // از اینجا به بعد تمام بخش‌ها نیازمند لاگین کادر برگزاری (مدیر یا نصاب) هستند
     // (صفحه تغییر رمز حتی در حالت «تغییر رمز اجباری» قابل دسترسی است)
     $me = require_staff($pdo, $adminPath === 'password');
+    // کارهای روی تگ تاریخچه جداگانه خود را دارند
+    $GLOBALS['audit_on'] = strpos($adminPath, 'field/tag/') !== 0 && $adminPath !== 'field/mode' && $adminPath !== 'password';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        offline_op_begin($pdo);
+    }
 
     // ریدایرکت /admin به صفحه شروع نقش کاربر
     if ($adminPath === '') {
@@ -276,13 +295,34 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         exit;
     }
 
+    if (preg_match('#^claim-photo/(\d+)$#', $adminPath, $cpm)) {
+        serve_claim_photo($pdo, (int)$cpm[1], $me);
+    }
+    handle_client_routes($pdo, $adminPath, $me);
+
     // مسیرهای میدانی مشترک مدیر و نصاب (نصب، تأیید، جمع‌آوری)
     if (handle_field_routes($pdo, $adminPath, $me)) {
         exit;
     }
 
-    // از اینجا به بعد فقط مدیران دسترسی دارند
-    require_admin();
+    // مدیر رویداد فقط فهرست و صفحه‌های رویدادهای خودش را می‌بیند؛ بقیه بخش‌ها فقط برای مدیر است
+    $managerPath = $me['role'] === 'manager' && ($adminPath === 'events'
+        || (preg_match('#^events/(\d+)(?:/(.*))?$#', $adminPath, $mp) && can_access_event($pdo, $me, $mp[1])
+            && !in_array(isset($mp[2]) ? $mp[2] : '', ['delete', 'duplicate', 'save-template'], true)));
+    if (!$managerPath) {
+        require_admin();
+    }
+
+    // تاریخچه تغییرات
+    if ($adminPath === 'audit') {
+        $page = max(1, isset($_GET['page']) ? (int)$_GET['page'] : 1);
+        render_view('admin_audit', [
+            'page_title' => 'تاریخچه تغییرات',
+            'rows' => db_all($pdo, 'SELECT * FROM audit_log ORDER BY id DESC LIMIT 101 OFFSET ' . (($page - 1) * 100)),
+            'page' => $page,
+        ]);
+        exit;
+    }
 
     // مدیریت کاربران و نصاب‌ها (/admin/users)
     if (handle_user_routes($pdo, $adminPath, $me)) {
@@ -317,12 +357,25 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             ORDER BY e.id DESC
         ';
         $stmt = $pdo->query($sql);
-        $events = $stmt->fetchAll();
+        $events = [];
+        $templates = [];
+        foreach ($stmt->fetchAll() as $evRow) {
+            if (!can_access_event($pdo, $me, $evRow['id'])) {
+                continue;
+            }
+            if ((int)$evRow['is_template'] === 1) {
+                $templates[] = $evRow;
+            } else {
+                $events[] = $evRow;
+            }
+        }
 
         render_view('admin_events', [
             'page_title' => 'مدیریت رویدادها',
             'events' => $events,
-            'can_download_db' => !db_is_mysql($pdo),
+            'templates' => $templates,
+            'is_admin' => $me['role'] === 'admin',
+            'can_download_db' => $me['role'] === 'admin' && !db_is_mysql($pdo),
         ]);
         exit;
     }
@@ -343,12 +396,28 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             flash_set('error', 'نام رویداد نمی‌تواند خالی باشد.', 'error');
             redirect_to(path_url('/admin/events'));
         }
+        $clientName = isset($_POST['client_name']) ? str_limit_u($_POST['client_name'], 100) : '';
+        $template = isset($_POST['template']) ? $_POST['template'] : '';
+
+        // ساخت از روی الگوی ذخیره‌شده خود استودیو
+        if (preg_match('/^event-(\d+)$/', $template, $tm) && db_val($pdo, 'SELECT id FROM events WHERE id = :id AND is_template = 1', ['id' => (int)$tm[1]]) !== null) {
+            $newEventId = duplicate_event($pdo, (int)$tm[1], $name, false);
+            if (!$newEventId) {
+                flash_set('error', 'ساخت رویداد از روی الگو انجام نشد.', 'error');
+                redirect_to(path_url('/admin/events'));
+            }
+            db_run($pdo, 'UPDATE events SET is_active = :a, client_name = :c, lock_device_team = :l, require_team_pin = :p WHERE id = :id', ['a' => $isActive, 'c' => $clientName !== '' ? $clientName : null, 'l' => $lockDeviceTeam, 'p' => $requireTeamPin, 'id' => $newEventId]);
+            flash_set('success', 'رویداد «' . $name . '» از روی الگو ساخته شد. لینک تگ‌ها جدید است و باید روی تگ‌ها نوشته شود.', 'success');
+            redirect_to(path_url('/admin/events/' . $newEventId . '?tab=setup'));
+        }
 
         $stmt = $pdo->prepare('
-            INSERT INTO events (name, positions_count, show_result_to_scanner, is_active, public_board, board_token, lock_device_team, require_team_pin, only_placed_tags, created_at)
-            VALUES (:name, :positions, :show_res, :active, 0, :token, :lock_device, :team_pin, 1, :created)
+            INSERT INTO events (name, positions_count, show_result_to_scanner, is_active, public_board, board_token, lock_device_team, require_team_pin, only_placed_tags, created_at, start_token, client_name)
+            VALUES (:name, :positions, :show_res, :active, 0, :token, :lock_device, :team_pin, 1, :created, :start_token, :client)
         ');
         $stmt->execute([
+            'start_token' => generate_board_token(),
+            'client' => $clientName !== '' ? $clientName : null,
             'lock_device' => $lockDeviceTeam,
             'team_pin' => $requireTeamPin,
             'token' => generate_board_token(),
@@ -360,8 +429,10 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         ]);
         $newEventId = (int)$pdo->lastInsertId();
 
-        flash_set('success', 'رویداد جدید با موفقیت ایجاد شد.', 'success');
-        redirect_to(path_url('/admin/events/' . $newEventId));
+        apply_builtin_template($pdo, $newEventId, $template);
+
+        flash_set('success', 'رویداد «' . $name . '» با موفقیت ایجاد شد. مرحله‌های زیر را به ترتیب کامل کنید.', 'success');
+        redirect_to(path_url('/admin/events/' . $newEventId . '?tab=setup'));
     }
 
     // ۶. عملیات روی یک رویداد خاص (/admin/events/{id}/...)
@@ -376,6 +447,22 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         $evStmt->closeCursor();
         if (!$event) {
             show_404();
+        }
+        $GLOBALS['audit_event'] = $event;
+        handle_event_extra_routes($pdo, $event, $subAction, $me);
+
+        // ذخیره تنظیمات، رنگ‌ها و تگ‌های این رویداد به‌عنوان الگو (بدون تیم‌ها)
+        if ($subAction === 'save-template' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+            require_csrf();
+            $tplName = isset($_POST['name']) ? str_limit_u($_POST['name'], 150) : '';
+            $tplId = duplicate_event($pdo, $eventId, $tplName !== '' ? $tplName : 'الگو: ' . $event['name'], false);
+            if ($tplId) {
+                db_run($pdo, 'UPDATE events SET is_template = 1, is_active = 0, client_name = NULL WHERE id = :id', ['id' => $tplId]);
+                flash_set('success', 'الگو ذخیره شد و هنگام ساخت رویداد جدید قابل انتخاب است.', 'success');
+            } else {
+                flash_set('error', 'ذخیره الگو انجام نشد.', 'error');
+            }
+            redirect_to(path_url('/admin/events'));
         }
 
         // ۶.۱. کپی رویداد (/admin/events/{id}/duplicate)
@@ -397,6 +484,8 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
             $delStmt = $pdo->prepare('DELETE FROM events WHERE id = :id');
             $delStmt->execute(['id' => $eventId]);
             delete_logo_file($event['logo_path']);
+            delete_logo_file($event['font_path']);
+            delete_event_claim_photos($eventId);
             flash_set('success', 'رویداد و کلیه اطلاعات مربوطه حذف شدند.', 'success');
             redirect_to(path_url('/admin/events'));
         }
@@ -461,6 +550,11 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
                     $venueId = null;
                 }
                 $vChk->closeCursor();
+            }
+
+            // مدیر رویداد محل‌های مشتریان دیگر را نمی‌بیند و محل را عوض نمی‌کند
+            if ($me['role'] !== 'admin') {
+                $venueId = !empty($event['venue_id']) ? (int)$event['venue_id'] : null;
             }
 
             if ($name === '') {
@@ -529,6 +623,11 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
                     'b3' => $brand[2],
                     'id' => $eventId,
                 ]);
+
+                // تأیید مشتری مال ظاهر قبلی بود؛ با تغییر لوگو یا رنگ دوباره لازم است
+                if ($event['approval_status'] !== null && ($newLogoPath !== $currentLogo || $brand !== [$event['brand_1'], $event['brand_2'], $event['brand_3']])) {
+                    db_run($pdo, 'UPDATE events SET approval_status = NULL, approval_note = NULL WHERE id = :id', ['id' => $eventId]);
+                }
 
                 // تغییر محل برگزاری: اتصال تگ‌ها به نقطه‌های محل قبلی و تقسیم کار آن برداشته می‌شود
                 $detached = ($oldVenue !== null && $oldVenue !== $venueId) ? detach_event_from_venue($pdo, $eventId, $me['id']) : 0;
@@ -696,29 +795,7 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         // ۶.۷. افزودن گروهی تیم‌ها
         if ($subAction === 'teams/create-bulk' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             require_csrf();
-            $text = isset($_POST['teams_text']) ? $_POST['teams_text'] : '';
-            $lines = explode("\n", str_replace("\r", '', $text));
-            $added = 0;
-
-            $insTm = $pdo->prepare('INSERT ' . (db_is_mysql($pdo) ? 'IGNORE' : 'OR IGNORE') . ' INTO teams (event_id, name, pin) VALUES (:eid, :name, :pin)');
-            $skipped = 0;
-            begin_write($pdo);
-            try {
-                foreach ($lines as $line) {
-                    $tName = str_limit_u($line, 100);
-                    if ($tName !== '') {
-                        $insTm->execute(['eid' => $eventId, 'name' => $tName, 'pin' => generate_team_pin()]);
-                        $insTm->rowCount() > 0 ? $added++ : $skipped++;
-                    }
-                }
-                $pdo->commit();
-            } catch (Exception $ex) {
-                $pdo->rollBack();
-                throw $ex;
-            }
-
-            $skipNote = $skipped > 0 ? ' ' . fa_num($skipped) . ' نام تکراری اضافه نشد.' : '';
-            flash_set($added > 0 ? 'success' : 'warning', ($added > 0 ? fa_num($added) . ' تیم با موفقیت اضافه شد.' : 'تیم جدیدی اضافه نشد.') . $skipNote, $added > 0 ? 'success' : 'warning');
+            add_teams_from_text($pdo, $eventId, isset($_POST['teams_text']) ? $_POST['teams_text'] : '');
             redirect_to(path_url('/admin/events/' . $eventId . '?tab=teams'));
         }
 
@@ -1053,10 +1130,17 @@ if ($uri === 'admin' || strpos($uri, 'admin/') === 0) {
         // واکشی ثبت‌ها به تفکیک تگ
         $claimsByTag = get_event_claims_by_tags($pdo, $eventId);
 
-        $venuesList = $pdo->query('SELECT id, name FROM venues ORDER BY name ASC')->fetchAll();
+        $venuesList = $me['role'] === 'admin'
+            ? $pdo->query('SELECT id, name FROM venues ORDER BY name ASC')->fetchAll()
+            : db_all($pdo, 'SELECT id, name FROM venues WHERE id = :v', ['v' => (int)$event['venue_id']]);
+        $readiness = event_readiness($pdo, $event);
 
         render_view('admin_event', [
             'venues' => $venuesList,
+            'readiness' => $readiness,
+            'readiness_sum' => readiness_summary($readiness),
+            'adjustments' => event_adjustments($pdo, $eventId),
+            'is_admin' => $me['role'] === 'admin',
             'page_title' => 'مدیریت ' . $event['name'],
             'event' => $event,
             'colors' => $colors,

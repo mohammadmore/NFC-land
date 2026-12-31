@@ -11,7 +11,7 @@ if (!defined('APP_INIT')) {
  * نسخه ساختار پایگاه‌داده. با هر تغییر در جدول‌ها، ستون‌ها یا ایندکس‌ها یک واحد افزایش یابد
  * تا مهاجرت خودکار فقط یک بار (و نه در هر درخواست) اجرا شود.
  */
-define('DB_SCHEMA_VERSION', 2);
+define('DB_SCHEMA_VERSION', 3);
 
 function sqlite_path() {
     return defined('DB_PATH') ? DB_PATH : (__DIR__ . '/../data/database.sqlite');
@@ -272,6 +272,39 @@ function ensure_database_schema($pdo, $driver) {
             upgrade_database_schema($pdo, $driver);
         }
     });
+}
+
+/**
+ * جدول‌های امکانات جدید (تعریف یکسان برای SQLite و MySQL)
+ */
+function create_feature_tables($pdo, $driver) {
+    $id = $driver === 'sqlite' ? 'id INTEGER PRIMARY KEY AUTOINCREMENT' : 'id INT AUTO_INCREMENT PRIMARY KEY';
+    $tail = $driver === 'sqlite' ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+    $tables = [
+        // امتیاز اضافه یا جریمه‌ای که داور می‌دهد
+        "score_adjustments ({$id}, event_id INT NOT NULL, team_id INT NOT NULL, points INT NOT NULL, reason VARCHAR(200) NOT NULL,
+            created_by INT NULL, created_at DATETIME NOT NULL,
+            FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE, FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE)",
+        // تیمی که پس از پر شدن ظرفیت به تگ رسیده است
+        "late_visits ({$id}, tag_id INT NOT NULL, team_id INT NOT NULL, created_at DATETIME NOT NULL, UNIQUE (tag_id, team_id),
+            FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE, FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE)",
+        // رویدادهایی که مدیر رویداد، مشتری یا نصاب به آن‌ها محدود است
+        "event_access (event_id INT NOT NULL, user_id INT NOT NULL, PRIMARY KEY (event_id, user_id),
+            FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE, FOREIGN KEY (user_id) REFERENCES admins(id) ON DELETE CASCADE)",
+        // تاریخچه تغییرات؛ عمداً کلید خارجی ندارد تا پس از حذف رویداد یا کاربر هم بماند
+        "audit_log ({$id}, user_id INT NULL, username VARCHAR(100) NULL, event_id INT NULL, event_name VARCHAR(150) NULL,
+            detail VARCHAR(500) NOT NULL, created_at DATETIME NOT NULL)",
+        // کارهای ارسال‌شده پس از وصل شدن اینترنت؛ جلوی ثبت دوباره را می‌گیرد
+        "offline_ops (op_id VARCHAR(64) NOT NULL PRIMARY KEY, created_at DATETIME NOT NULL)",
+    ];
+    foreach ($tables as $t) {
+        $pdo->exec('CREATE TABLE IF NOT EXISTS ' . $t . $tail);
+    }
+    // لینک صفحه شروع برای رویدادهای موجود
+    $up = $pdo->prepare('UPDATE events SET start_token = :t WHERE id = :id');
+    foreach ($pdo->query('SELECT id FROM events WHERE start_token IS NULL')->fetchAll() as $ev) {
+        $up->execute(['t' => generate_board_token(), 'id' => (int)$ev['id']]);
+    }
 }
 
 function upgrade_database_schema($pdo, $driver) {
@@ -630,6 +663,30 @@ function upgrade_database_schema($pdo, $driver) {
                 // رمز تیم برای ثبت تگ و شرط «فقط تگ نصب‌شده»؛ برای رویدادهای موجود خاموش می‌ماند
                 'require_team_pin' => 'TINYINT NOT NULL DEFAULT 0',
                 'only_placed_tags' => 'TINYINT NOT NULL DEFAULT 0',
+                // زمان‌بندی مسابقه (UTC)
+                'starts_at' => 'DATETIME NULL',
+                'ends_at' => 'DATETIME NULL',
+                // صفحه شروع، متن‌ها و هویت برند
+                'start_token' => 'VARCHAR(32) NULL',
+                'intro_text' => 'TEXT NULL',
+                'messages_text' => 'TEXT NULL',
+                'footer_text' => 'VARCHAR(150) NULL',
+                'show_credit' => 'TINYINT NOT NULL DEFAULT 1',
+                'font_path' => 'VARCHAR(255) NULL',
+                'multi_lang' => 'TINYINT NOT NULL DEFAULT 0',
+                // شکل بازی
+                'ordered_route' => 'TINYINT NOT NULL DEFAULT 0',
+                'late_points' => 'INT NOT NULL DEFAULT 0',
+                // مشتری، الگو و تأیید طرح
+                'client_name' => 'VARCHAR(100) NULL',
+                'is_template' => 'TINYINT NOT NULL DEFAULT 0',
+                'approval_status' => 'VARCHAR(20) NULL',
+                'approval_note' => 'VARCHAR(500) NULL',
+                'approval_at' => 'DATETIME NULL',
+                'approval_by' => 'INT NULL',
+            ],
+            'claims' => [
+                'photo' => 'VARCHAR(100) NULL',
             ],
             'teams' => [
                 'pin' => 'VARCHAR(10) NULL',
@@ -651,6 +708,11 @@ function upgrade_database_schema($pdo, $driver) {
                 'verified_by' => 'INT NULL',
                 'collected_at' => 'DATETIME NULL',
                 'collected_by' => 'INT NULL',
+                'route_order' => 'INT NOT NULL DEFAULT 0',
+                'hint' => 'VARCHAR(500) NULL',
+                'question' => 'VARCHAR(500) NULL',
+                'answer' => 'VARCHAR(255) NULL',
+                'photo_task' => 'VARCHAR(255) NULL',
             ],
             'admins' => [
                 'must_change_password' => 'TINYINT NOT NULL DEFAULT 0',
@@ -677,11 +739,15 @@ function upgrade_database_schema($pdo, $driver) {
             }
         }
 
+        create_feature_tables($pdo, $driver);
+
         // ایندکس‌های کوئری‌های پرتکرار (در MySQL ستون‌های کلید خارجی خودشان ایندکس دارند)
         $indexes = [
             'idx_tags_event' => ['tags', 'event_id'],
             'idx_tags_spot' => ['tags', 'spot_id'],
             'idx_claims_team' => ['claims', 'team_id'],
+            'idx_adjust_event' => ['score_adjustments', 'event_id'],
+            'idx_audit_event' => ['audit_log', 'event_id'],
         ];
         foreach ($indexes as $idxName => $idx) {
             if ($driver === 'sqlite') {
@@ -749,6 +815,7 @@ function upgrade_database_schema($pdo, $driver) {
                 'created' => $nowUtc,
             ]);
             $eventId = (int)$pdo->lastInsertId();
+            db_run($pdo, 'UPDATE events SET start_token = :t WHERE id = :id', ['t' => generate_board_token(), 'id' => $eventId]);
 
             // افزودن رنگ‌های نمونه با امتیازات
             $colorsData = [

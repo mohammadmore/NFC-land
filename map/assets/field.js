@@ -100,6 +100,8 @@ document.addEventListener('DOMContentLoaded', function () {
             form.dataset.sending = '1';
             const btn = form.querySelector('button[type=submit]');
             const btnText = btn ? btn.innerHTML : '';
+            const offline = window.NfcOffline && window.NfcOffline.canQueue(form.action) ? window.NfcOffline : null;
+            const op = offline ? offline.newId() : '';
             if (btn) {
                 btn.disabled = true;
                 btn.innerHTML = '⏳ در حال ارسال...';
@@ -118,9 +120,22 @@ document.addEventListener('DOMContentLoaded', function () {
                         }
                     });
                     // با این هدر، سرور به‌جای انتقال، آدرس صفحه بعد را در JSON برمی‌گرداند تا پیام نتیجه گم نشود
-                    return fetch(form.action, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } });
+                    const headers = { 'X-Requested-With': 'fetch' };
+                    if (offline) {
+                        headers['X-Offline-Op'] = op;
+                        headers['X-Offline-First'] = '1';
+                    }
+                    return fetch(form.action, { method: 'POST', body: fd, credentials: 'same-origin', headers: headers }).catch(function (netErr) {
+                        if (!offline) throw netErr;
+                        // اینترنت قطع است: محل و عکس‌ها روی گوشی می‌مانند و بعداً فرستاده می‌شوند
+                        return offline.queue(form.action, fd, op).then(function () { return null; });
+                    });
                 })
                 .then(function (res) {
+                    if (res === null) {
+                        if (btn) btn.textContent = '✓ روی گوشی ذخیره شد';
+                        return null;
+                    }
                     return res.json().then(function (data) {
                         if (data.redirect) {
                             window.location.href = data.redirect;

@@ -12,7 +12,7 @@ $extra_scripts = ['/assets/admin.js'];
 <div class="page-header">
     <div class="page-title-group">
         <h1 class="page-title">کاربران و نصاب‌ها</h1>
-        <p class="page-subtitle">مدیران دسترسی کامل دارند. نصاب‌ها فقط می‌توانند تگ‌ها را نصب، تأیید و جمع‌آوری کنند و امتیازها، تیم‌ها و تنظیمات را نمی‌بینند.</p>
+        <p class="page-subtitle">مدیر به همه چیز دسترسی دارد. «مدیر رویداد» فقط رویدادهای انتخاب‌شده را مدیریت می‌کند. «مشتری» فقط پیشرفت، تیم‌ها، تأیید ظاهر و گزارش رویداد خودش را می‌بیند. نصاب‌ها فقط می‌توانند تگ‌ها را نصب، تأیید و جمع‌آوری کنند و امتیازها، تیم‌ها و تنظیمات را نمی‌بینند.</p>
     </div>
 </div>
 
@@ -38,12 +38,18 @@ $extra_scripts = ['/assets/admin.js'];
                                     <form method="POST" action="<?= e(path_url('/admin/users/' . $uid . '/update')) ?>" class="inline-form" style="flex-wrap: wrap;">
                                         <?= csrf_field() ?>
                                         <input type="text" name="display_name" value="<?= e($u['display_name']) ?>" class="form-control form-control-sm" placeholder="نام نمایشی" maxlength="100" style="max-width: 160px;">
-                                        <select name="role" class="form-control form-control-sm form-select" style="max-width: 110px;">
+                                        <select name="role" class="form-control form-control-sm form-select" style="max-width: 140px;">
                                             <?php foreach ($roles as $rk => $rl): ?>
                                                 <option value="<?= e($rk) ?>" <?= $u['role'] === $rk ? 'selected' : '' ?>><?= e($rl) ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                         <button type="submit" class="btn btn-sm btn-outline-primary" title="ذخیره">💾</button>
+                                        <?php if ($u['role'] !== 'admin'): $acc = isset($access[$uid]) ? $access[$uid] : []; ?>
+                                            <input type="hidden" name="events_sent" value="1">
+                                            <details class="access-box"><summary><?= $acc ? fa_num(count($acc)) . ' رویداد' : ($u['role'] === 'placer' ? 'همه رویدادها' : 'هیچ رویدادی انتخاب نشده') ?></summary>
+                                                <?php foreach ($events as $ev): ?><label><input type="checkbox" name="events[]" value="<?= (int)$ev['id'] ?>" <?= isset($acc[(int)$ev['id']]) ? 'checked' : '' ?>> <?= e($ev['name']) ?></label><?php endforeach; ?>
+                                            </details>
+                                        <?php endif; ?>
                                     </form>
                                 </td>
                                 <td>
@@ -103,9 +109,16 @@ $extra_scripts = ['/assets/admin.js'];
                     <label class="form-label">نقش</label>
                     <select name="role" class="form-control form-select">
                         <option value="placer" selected>نصاب (فقط نصب، تأیید و جمع‌آوری)</option>
+                        <option value="manager">مدیر رویداد (فقط رویدادهای انتخاب‌شده)</option>
+                        <option value="client">مشتری (پیشرفت، تیم‌ها، تأیید و گزارش)</option>
                         <option value="admin">مدیر (دسترسی کامل)</option>
                     </select>
                 </div>
+                <fieldset class="form-group access-list">
+                    <legend class="form-label">رویدادهای این کاربر</legend>
+                    <?php foreach ($events as $ev): ?><label><input type="checkbox" name="events[]" value="<?= (int)$ev['id'] ?>"> <?= e($ev['name']) ?></label><?php endforeach; ?>
+                    <small class="text-muted d-block">برای مدیر رویداد و مشتری لازم است. نصابی که رویدادی برایش انتخاب نشود همه رویدادها را می‌بیند.</small>
+                </fieldset>
                 <p class="text-muted" style="font-size: 0.85rem;">یک رمز موقت ساخته و یک بار نمایش داده می‌شود. کاربر باید در اولین ورود آن را تغییر دهد. پیشنهاد: پس از پایان هر رویداد، حساب نصاب‌ها را غیرفعال کنید.</p>
                 <button type="submit" class="btn btn-success btn-block">ساخت کاربر</button>
             </form>

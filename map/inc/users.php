@@ -32,6 +32,21 @@ function count_active_admins($pdo, $excludeId = 0) {
 }
 
 /**
+ * ذخیره رویدادهای سپرده‌شده به کاربر (برای مدیر کل معنی ندارد و پاک می‌شود)
+ */
+function save_event_access($pdo, $userId, $role) {
+    db_run($pdo, 'DELETE FROM event_access WHERE user_id = :u', ['u' => (int)$userId]);
+    if ($role === 'admin' || empty($_POST['events'])) {
+        return;
+    }
+    foreach (array_unique(array_map('intval', $_POST['events'])) as $eid) {
+        if (db_val($pdo, 'SELECT id FROM events WHERE id = :e', ['e' => $eid]) !== null) {
+            db_run($pdo, 'INSERT INTO event_access (event_id, user_id) VALUES (:e, :u)', ['e' => $eid, 'u' => (int)$userId]);
+        }
+    }
+}
+
+/**
  * مسیرهای مدیریت کاربران: /admin/users/...
  *
  * @return bool true اگر مسیر توسط این ماژول پردازش شد
@@ -46,11 +61,17 @@ function handle_user_routes($pdo, $adminPath, $me) {
     // فهرست کاربران
     if ($adminPath === 'users') {
         $users = $pdo->query('SELECT id, username, display_name, role, is_active, must_change_password, created_at FROM admins ORDER BY role ASC, id ASC')->fetchAll();
+        $access = [];
+        foreach (db_all($pdo, 'SELECT user_id, event_id FROM event_access') as $r) {
+            $access[(int)$r['user_id']][(int)$r['event_id']] = true;
+        }
         render_view('admin_users', [
             'page_title' => 'کاربران و نصاب‌ها',
             'users' => $users,
             'me' => $me,
             'roles' => $roles,
+            'events' => db_all($pdo, 'SELECT id, name FROM events WHERE is_template = 0 ORDER BY id DESC'),
+            'access' => $access,
         ]);
         exit;
     }
@@ -80,6 +101,7 @@ function handle_user_routes($pdo, $adminPath, $me) {
                 'd' => $displayName !== '' ? $displayName : null,
                 'c' => gmdate('Y-m-d H:i:s'),
             ]);
+            save_event_access($pdo, (int)$pdo->lastInsertId(), $role);
         } catch (PDOException $e) {
             if (db_val($pdo, 'SELECT id FROM admins WHERE username = :u', ['u' => $username]) === null) {
                 throw $e;
@@ -120,6 +142,9 @@ function handle_user_routes($pdo, $adminPath, $me) {
             'r' => $role,
             'id' => $userId,
         ]);
+        if (!empty($_POST['events_sent'])) {
+            save_event_access($pdo, $userId, $role);
+        }
         flash_set('success', 'اطلاعات کاربر «' . $target['username'] . '» ذخیره شد.', 'success');
     } elseif ($action === 'toggle') {
         $newActive = (int)$target['is_active'] === 1 ? 0 : 1;

@@ -75,11 +75,15 @@ function is_admin_logged_in() {
 
 /**
  * نقش‌های کاربری سامانه
- * admin: دسترسی کامل | placer: نصاب (فقط نصب، تأیید و جمع‌آوری تگ‌ها؛ بدون دسترسی به امتیازها و تنظیمات)
+ * admin: دسترسی کامل به همه رویدادها
+ * manager: مدیریت کامل فقط رویدادهای سپرده‌شده | client: فقط صفحه مشتری همان رویدادها
+ * placer: نصاب (فقط نصب، تأیید و جمع‌آوری تگ‌ها؛ بدون دسترسی به امتیازها و تنظیمات)
  */
 function staff_roles() {
     return [
         'admin' => 'مدیر',
+        'manager' => 'مدیر رویداد',
+        'client' => 'مشتری',
         'placer' => 'نصاب',
     ];
 }
@@ -145,7 +149,54 @@ function is_admin_role() {
  * صفحه شروع هر نقش پس از ورود
  */
 function staff_home_url() {
-    return is_admin_role() ? path_url('/admin/events') : path_url('/admin/field');
+    $role = isset($_SESSION['admin_role']) ? $_SESSION['admin_role'] : '';
+    if ($role === 'client') {
+        return path_url('/admin/client');
+    }
+    return in_array($role, ['admin', 'manager'], true) ? path_url('/admin/events') : path_url('/admin/field');
+}
+
+/** آیا این کاربر اختیار مدیریتی (سراسری یا فقط روی رویدادهای خودش) دارد؟ */
+function has_manage_role($me) {
+    return in_array($me['role'], ['admin', 'manager'], true);
+}
+
+/**
+ * رویدادهایی که کاربر به آن‌ها دسترسی دارد
+ *
+ * نصابی که به رویداد خاصی محدود نشده باشد مثل قبل همه رویدادها را می‌بیند.
+ *
+ * @return array|null فهرست شناسه‌ها، یا null یعنی همه
+ */
+function accessible_event_ids($pdo, $me) {
+    static $cache = [];
+    if ($me['role'] === 'admin') {
+        return null;
+    }
+    $uid = (int)$me['id'];
+    if (!isset($cache[$uid])) {
+        $cache[$uid] = array_map('intval', array_column(db_all($pdo, 'SELECT event_id FROM event_access WHERE user_id = :u', ['u' => $uid]), 'event_id'));
+    }
+    return ($me['role'] === 'placer' && !$cache[$uid]) ? null : $cache[$uid];
+}
+
+function can_access_event($pdo, $me, $eventId) {
+    $ids = accessible_event_ids($pdo, $me);
+    return $ids === null || in_array((int)$eventId, $ids, true);
+}
+
+/** محل برگزاری فقط وقتی دیده می‌شود که یکی از رویدادهای در دسترس کاربر در آن باشد */
+function can_access_venue($pdo, $me, $venueId) {
+    $ids = accessible_event_ids($pdo, $me);
+    if ($ids === null) {
+        return true;
+    }
+    foreach (db_all($pdo, 'SELECT id FROM events WHERE venue_id = :v', ['v' => (int)$venueId]) as $ev) {
+        if (in_array((int)$ev['id'], $ids, true)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -180,7 +231,7 @@ function require_admin($allowPendingPasswordChange = false) {
     // نصاب‌ها به بخش‌های مدیریتی (امتیازها، تنظیمات، کاربران) دسترسی ندارند
     if (!is_admin_role()) {
         flash_set('warning', 'این بخش فقط برای مدیران در دسترس است.', 'warning');
-        redirect_to(path_url('/admin/field'));
+        redirect_to(staff_home_url());
     }
 }
 

@@ -348,6 +348,33 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
+    // روز مسابقه: فقط بخش زنده تازه می‌شود تا فرم نیمه‌کاره پاک نشود
+    const live = document.getElementById('livePart');
+    if (live) {
+        setInterval(function () {
+            if (document.hidden) return;
+            fetch(live.getAttribute('data-src'), { credentials: 'same-origin', cache: 'no-store' })
+                .then(function (r) {
+                    if (r.redirected) { window.location.reload(); }
+                    if (!r.ok || r.redirected) throw new Error();
+                    return r.text();
+                })
+                .then(function (html) { live.innerHTML = html; live.classList.remove('is-stale'); })
+                .catch(function () { live.classList.add('is-stale'); });
+        }, 10000);
+    }
+
+    // جستجو در فهرست رویدادها
+    const evSearch = document.querySelector('.js-event-search');
+    if (evSearch) {
+        const plain = function (s) { return (s || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').toLowerCase().trim(); };
+        evSearch.addEventListener('input', function () {
+            document.querySelectorAll('.js-event-row').forEach(function (r) {
+                r.hidden = plain(r.getAttribute('data-search')).indexOf(plain(evSearch.value)) === -1;
+            });
+        });
+    }
+
     // ==========================================
     // ۶. رایت مستقیم لینک تگ روی NFC با Web NFC (Chrome اندروید، فقط روی HTTPS)
     // ==========================================

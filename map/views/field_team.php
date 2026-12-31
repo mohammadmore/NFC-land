@@ -50,7 +50,7 @@ foreach ($structure['zones'] as $z) {
                 <tbody>
                     <?php foreach ($staff as $u): $uid = (int)$u['id']; $a = isset($activity[$uid]) ? $activity[$uid] : null; $as = isset($assign[$uid]) ? $assign[$uid] : null; ?>
                         <tr>
-                            <td class="font-bold"><?= e($u['display_name'] ?: $u['username']) ?> <small class="text-muted"><?= $u['role'] === 'admin' ? '(مدیر)' : '' ?></small></td>
+                            <td class="font-bold"><?= e($u['display_name'] ?: $u['username']) ?> <small class="text-muted">(<?= e(staff_roles()[$u['role']]) ?>)</small></td>
                             <td style="font-size: 0.85rem;">
                                 <?php if (!$as): ?><span class="text-muted">همه</span><?php else:
                                     $parts = [];
@@ -77,7 +77,7 @@ foreach ($structure['zones'] as $z) {
 <div class="assign-grid">
     <?php foreach ($staff as $u): $uid = (int)$u['id']; $as = isset($assign[$uid]) ? $assign[$uid] : ['floors' => [], 'zones' => []]; ?>
         <div class="card">
-            <div class="card-header"><h3 class="card-title"><?= e($u['display_name'] ?: $u['username']) ?> <small class="text-muted"><?= $u['role'] === 'admin' ? '(مدیر)' : '(نصاب)' ?></small></h3></div>
+            <div class="card-header"><h3 class="card-title"><?= e($u['display_name'] ?: $u['username']) ?> <small class="text-muted">(<?= e(staff_roles()[$u['role']]) ?>)</small></h3></div>
             <div class="card-body">
                 <form method="POST" action="<?= e(path_url($base . '/team/save')) ?>">
                     <?= csrf_field() ?>

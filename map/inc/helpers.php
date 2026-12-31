@@ -14,7 +14,7 @@ if (!defined('APP_INIT')) {
  * بدون این کار ورودی‌هایی مثل username[]=x باعث خطای ۵۰۰ می‌شدند.
  */
 function normalize_request_input() {
-    $arrayFields = ['teams', 'tags', 'colors', 'points', 'floors', 'zones'];
+    $arrayFields = ['teams', 'tags', 'colors', 'points', 'floors', 'zones', 'events'];
     $clean = function ($value) use (&$clean) {
         if (is_array($value)) {
             return array_map($clean, $value);
@@ -227,6 +227,17 @@ function flash_has($key) {
  * برمی‌گردد تا خود مرورگر آن را باز کند و پیام دیده شود.
  */
 function redirect_to($location) {
+    if (function_exists('audit_from_flash')) {
+        audit_from_flash();
+    }
+    if (function_exists('offline_op_id') && offline_op_id() !== null) {
+        // بار اول که اینترنت هست، پیام نتیجه مثل همیشه در صفحه بعد دیده می‌شود
+        if (isset($_SERVER['HTTP_X_OFFLINE_FIRST'])) {
+            offline_op_record();
+        } else {
+            offline_op_finish($location);
+        }
+    }
     if (is_fetch_request()) {
         json_response(['redirect' => $location]);
     }
@@ -847,6 +858,23 @@ function brand_css_vars($palette) {
         $css .= '--brand-' . $n . ':' . $hex . ';--brand-' . $n . '-rgb:' . hexdec(substr($hex, 1, 2)) . ',' . hexdec(substr($hex, 3, 2)) . ',' . hexdec(substr($hex, 5, 2)) . ';';
     }
     return $css . '}';
+}
+
+/**
+ * فونت اختصاصی رویداد (WOFF2 بارگذاری‌شده) برای صفحه‌های شرکت‌کنندگان
+ */
+function brand_font_css($event) {
+    if (empty($event['font_path']) || !preg_match('#^assets/uploads/font_\d+_[0-9a-f]{16}\.woff2$#', $event['font_path'])) {
+        return '';
+    }
+    return '@font-face{font-family:EventFont;src:url("' . path_url('/' . $event['font_path']) . '") format("woff2");font-weight:100 900;font-display:swap}'
+        . 'body,button,input,select,h1,h2,h3{font-family:EventFont,Vazirmatn,Tahoma,sans-serif!important}';
+}
+
+/** لوگوی رویداد (اگر فایل آن روی سرور باشد) */
+function event_logo_url($event) {
+    return (!empty($event['logo_path']) && strpos($event['logo_path'], 'assets/uploads/') === 0 && is_file(dirname(__DIR__) . '/' . $event['logo_path']))
+        ? path_url('/' . $event['logo_path']) : null;
 }
 
 /**

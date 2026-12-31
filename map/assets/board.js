@@ -16,7 +16,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function render(rows) {
         if (!rows.length) {
-            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted p-4">هنوز تیمی در این رویداد ثبت نشده است.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted p-4">' + esc(tbody.getAttribute('data-empty')) + '</td></tr>';
             return;
         }
         var html = '';

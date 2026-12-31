@@ -8,7 +8,7 @@ if (!defined('APP_INIT')) {
 }
 
 $colorHex = normalize_hex(isset($tag['color_hex']) ? $tag['color_hex'] : '');
-$colorName = !empty($tag['color_name']) ? $tag['color_name'] : 'بدون رنگ';
+$colorName = !empty($tag['color_name']) ? $tag['color_name'] : t('بدون رنگ');
 $palette = !empty($palette) ? $palette : get_tag_color_palette($colorHex);
 $logoPath = !empty($tag['logo_path']) ? $tag['logo_path'] : null;
 $logoTintMode = isset($tag['logo_tint_mode']) ? (int)$tag['logo_tint_mode'] : 1;
@@ -18,7 +18,10 @@ $hasCustomLogo = !empty($logoPath) && strpos($logoPath, 'assets/uploads/') === 0
 $activeQuote = (!empty($just_claimed) && !empty($flash_status['motivation_quote'])) ? $flash_status['motivation_quote'] : '';
 $showResult = (int)$tag['show_result_to_scanner'] === 1;
 
-$extra_scripts = ['/assets/scan.js'];
+$extra_scripts = ['/assets/play.js', '/assets/scan.js'];
+$brand_event = $tag;
+$hasQuestion = !empty($tag['question']) && !empty($tag['answer']);
+$hasPhotoTask = !empty($tag['photo_task']);
 $theme_palette = event_brand_palette($tag);
 $body_class = 'is-scan-view';
 ?>
@@ -47,7 +50,7 @@ $body_class = 'is-scan-view';
                     ?>
                         <div class="scan-logo-overlay-wrapper<?= $logoTintMode === 1 ? '' : ' no-tint' ?>" style="--logo-url: url('<?= e($logoFullUrl) ?>');">
                             <!-- تصویر پایه لوگو -->
-                            <img src="<?= e($logoFullUrl) ?>" alt="لوگوی سازمان" class="scan-org-logo-img">
+                            <img src="<?= e($logoFullUrl) ?>" alt="" class="scan-org-logo-img">
                             <!-- لایه Color Overlay دقیق به رنگ تگ اسکن‌شده -->
                             <?php if ($logoTintMode === 1): ?>
                                 <div class="scan-logo-color-overlay"></div>
@@ -77,7 +80,7 @@ $body_class = 'is-scan-view';
                 <!-- نشانگر رنگی و درخشان تگ -->
                 <div class="tag-color-pill">
                     <span class="color-gem-dot"></span>
-                    <span class="color-gem-label">رنگ تگ: <strong><?= e($colorName) ?></strong></span>
+                    <span class="color-gem-label"><?= e(t('رنگ تگ')) ?>: <strong><?= e($colorName) ?></strong></span>
                 </div>
             </div>
 
@@ -99,6 +102,9 @@ $body_class = 'is-scan-view';
                         <div class="status-icon">🔒</div>
                         <div class="status-text"><?= e($status_message) ?></div>
                     </div>
+                    <?php if (!empty($countdown_to)): ?>
+                        <div class="countdown" data-countdown="<?= (int)$countdown_to ?>" role="timer"></div>
+                    <?php endif; ?>
 
                 <?php elseif (!empty($just_claimed)): ?>
                     <!-- نتیجه ثبت موفق (بدون نمایش دوباره فرم) -->
@@ -114,32 +120,57 @@ $body_class = 'is-scan-view';
                             </div>
                         </div>
                     <?php endif; ?>
-                    <p class="scan-next-hint">می‌توانید این صفحه را ببندید و سراغ تگ بعدی بروید.</p>
+                    <p class="scan-next-hint"><?= e(t('می‌توانید این صفحه را ببندید و سراغ تگ بعدی بروید.')) ?></p>
 
                 <?php elseif (!empty($my_claim)): ?>
                     <!-- تیم این گوشی قبلاً همین تگ را ثبت کرده است -->
                     <div class="scan-result scan-result-done" role="status">
                         <div class="scan-result-icon">✅</div>
                         <div class="scan-result-text">
-                            «<?= e($my_claim['team_name']) ?>» این تگ را قبلاً ثبت کرده است<?php if ($showResult): ?> (<?= e(rank_to_words_fa($my_claim['claim_rank'])) ?> تیم، <?= fa_num($my_claim['points']) ?> امتیاز)<?php endif; ?>.
+                            <?= e(t('«{team}» این تگ را قبلاً ثبت کرده است.', ['team' => $my_claim['team_name']])) ?>
+                            <?php if ($showResult): ?><br><?= e(t('{rank} تیم، {n} امتیاز', ['rank' => rank_word($my_claim['claim_rank']), 'n' => num_l($my_claim['points'])])) ?><?php endif; ?>
                         </div>
                     </div>
-                    <p class="scan-next-hint">نیازی به ثبت دوباره نیست؛ سراغ تگ بعدی بروید.</p>
+                    <p class="scan-next-hint"><?= e(t('نیازی به ثبت دوباره نیست؛ سراغ تگ بعدی بروید.')) ?></p>
 
-                <?php elseif (!empty($is_full)): ?>
+                <?php elseif (!empty($my_late)): ?>
+                    <div class="scan-result scan-result-done" role="status">
+                        <div class="scan-result-icon">✅</div>
+                        <div class="scan-result-text"><?= e(t('تیم شما قبلاً به این تگ رسیده است.')) ?></div>
+                    </div>
+
+                <?php elseif (!empty($is_full) && empty($can_claim)): ?>
                     <!-- ظرفیت تگ تکمیل است -->
                     <div class="status-box status-warning glass-status-box">
                         <div class="status-icon">🛑</div>
                         <div class="status-text">
-                            این تگ قبلاً توسط <strong><?= fa_num($claims_count) ?></strong> تیم اسکن شده و ظرفیت امتیازگیری آن تکمیل شده است.
+                            <?= e(t('این تگ قبلاً توسط {n} تیم اسکن شده و ظرفیت امتیازگیری آن تکمیل شده است.', ['n' => num_l($claims_count)])) ?>
                         </div>
                     </div>
+                    <p class="scan-next-hint"><?= e(t('ناامید نشوید! تگ‌های دیگر هنوز امتیاز دارند؛ زودتر به بعدی برسید.')) ?></p>
 
                 <?php elseif (!empty($can_claim)): ?>
                     <div class="claim-form-section">
-                        <form id="claimForm" method="POST" action="<?= e(scan_self_url($tag['code'])) ?>" class="claim-form">
+                        <?php if (!empty($is_full)): ?>
+                            <p class="claim-note"><?= e(t('ظرفیت امتیاز اصلی این تگ پر شده است، ولی می‌توانید رسیدن تیمتان را ثبت کنید.')) ?>
+                                <?php if ((int)$late_points !== 0 && $showResult): ?><?= e(t('{n} امتیاز حضور می‌گیرید.', ['n' => num_l((int)$late_points)])) ?><?php endif; ?></p>
+                        <?php endif; ?>
+                        <form id="claimForm"<?= $hasPhotoTask ? ' enctype="multipart/form-data"' : '' ?> method="POST" action="<?= e(scan_self_url($tag['code'])) ?>" class="claim-form">
                             <?= csrf_field() ?>
 
+                            <?php if ($hasQuestion): ?>
+                                <div class="task-box">
+                                    <label for="answerInput" class="task-title">❔ <?= e($tag['question']) ?></label>
+                                    <input type="text" id="answerInput" name="answer" class="form-control glass-input" maxlength="200" autocomplete="off" placeholder="<?= e(t('جواب شما')) ?>">
+                                </div>
+                            <?php endif; ?>
+                            <?php if ($hasPhotoTask): ?>
+                                <div class="task-box">
+                                    <label for="photoInput" class="task-title">📷 <?= e($tag['photo_task']) ?></label>
+                                    <input type="file" id="photoInput" name="photo" accept="image/*" capture="environment" class="task-file">
+                                    <small class="task-note"><?= e(t('این عکس را برگزارکننده می‌بیند.')) ?></small>
+                                </div>
+                            <?php endif; ?>
                             <?php
                                 $canSwitch = empty($locked_team) || !empty($locked_team['can_switch']);
                                 $listHidden = !empty($locked_team);
@@ -147,29 +178,29 @@ $body_class = 'is-scan-view';
                             <input type="hidden" name="team_id" id="teamIdInput" value="<?= !empty($locked_team) ? (int)$locked_team['team_id'] : '' ?>">
                             <?php if (!empty($locked_team)): ?>
                                 <div id="lockedTeamBox">
-                                    <p class="claim-instruction">این گوشی برای «<strong><?= e($locked_team['team_name']) ?></strong>» ثبت شده است.</p>
+                                    <p class="claim-instruction"><?= e(t('این گوشی برای «{team}» ثبت شده است.', ['team' => $locked_team['team_name']])) ?></p>
                                     <button type="button" class="btn btn-tag-gradient btn-block btn-lg team-pick-locked" data-team-id="<?= (int)$locked_team['team_id'] ?>" data-team-name="<?= e($locked_team['team_name']) ?>">
                                         <span class="btn-shine"></span>
-                                        <span class="btn-text">ثبت این تگ برای «<?= e($locked_team['team_name']) ?>»</span>
+                                        <span class="btn-text"><?= e(t('ثبت این تگ برای «{team}»', ['team' => $locked_team['team_name']])) ?></span>
                                     </button>
                                     <?php if ($canSwitch): ?>
-                                        <button type="button" id="btnSwitchTeam" class="btn btn-glass-secondary btn-block mt-2">تیم من این نیست</button>
+                                        <button type="button" id="btnSwitchTeam" class="btn btn-glass-secondary btn-block mt-2"><?= e(t('تیم من این نیست')) ?></button>
                                     <?php endif; ?>
                                 </div>
                             <?php endif; ?>
                             <?php if (empty($teams)): ?>
                                 <div class="status-box status-info glass-status-box">
                                     <div class="status-icon">ℹ</div>
-                                    <div class="status-text">هنوز تیمی برای این رویداد تعریف نشده است. لطفاً به برگزارکننده اطلاع دهید.</div>
+                                    <div class="status-text"><?= e(t('هنوز تیمی برای این رویداد تعریف نشده است. لطفاً به برگزارکننده اطلاع دهید.')) ?></div>
                                 </div>
                             <?php elseif ($canSwitch): ?>
                                 <div id="teamPickBox"<?= $listHidden ? ' hidden' : '' ?>>
-                                    <p class="claim-instruction">تیم خود را انتخاب کنید:</p>
+                                    <p class="claim-instruction"><?= e(t('تیم خود را انتخاب کنید:')) ?></p>
                                     <?php if (!empty($device_lock_enabled)): ?>
-                                        <p class="claim-note">⚠️ این گوشی پس از اولین ثبت، فقط برای همان تیم می‌تواند ثبت کند.</p>
+                                        <p class="claim-note">⚠️ <?= e(t('این گوشی پس از اولین ثبت، فقط برای همان تیم می‌تواند ثبت کند.')) ?></p>
                                     <?php endif; ?>
                                     <?php if (count($teams) > 6): ?>
-                                        <input type="search" id="teamSearch" class="form-control glass-input" placeholder="🔍 جستجوی نام تیم..." autocomplete="off" aria-label="جستجوی نام تیم">
+                                        <input type="search" id="teamSearch" class="form-control glass-input" placeholder="🔍 <?= e(t('جستجوی نام تیم...')) ?>" autocomplete="off" aria-label="<?= e(t('جستجوی نام تیم...')) ?>">
                                     <?php endif; ?>
                                     <div class="team-pick-list" id="teamPickList" role="list">
                                         <?php foreach ($teams as $t): ?>
@@ -179,16 +210,27 @@ $body_class = 'is-scan-view';
                                             </button>
                                         <?php endforeach; ?>
                                     </div>
-                                    <p id="teamSearchEmpty" class="claim-note" style="display: none;">تیمی با این نام پیدا نشد.</p>
+                                    <p id="teamSearchEmpty" class="claim-note" style="display: none;"><?= e(t('تیمی با این نام پیدا نشد.')) ?></p>
                                 </div>
                             <?php endif; ?>
                         </form>
                     </div>
                 <?php endif; ?>
 
+                <?php if (!empty($next_tag)): ?>
+                    <div class="hint-box">
+                        <strong>🧭 <?= e(t('سرنخ تگ بعدی شما:')) ?></strong>
+                        <p><?= e(!empty($next_tag['hint']) ? $next_tag['hint'] : t('برای این تگ سرنخی نوشته نشده است؛ دنبالش بگردید!')) ?></p>
+                    </div>
+                <?php endif; ?>
+                <?php if (!empty($tag['start_token'])): ?>
+                    <div class="scan-board-link">
+                        <a href="<?= e(start_url($tag, !empty($my_team_id) ? '/team' : '')) ?>" class="btn btn-glass-secondary btn-block"><?= !empty($my_team_id) ? '👥 ' . e(t('صفحه تیم من')) : 'ℹ️ ' . e(t('راهنما و قوانین مسابقه')) ?></a>
+                    </div>
+                <?php endif; ?>
                 <?php if (!empty($board_url)): ?>
                     <div class="scan-board-link">
-                        <a href="<?= e($board_url) ?>" class="btn btn-glass-secondary btn-block">🏆 مشاهده جدول رده‌بندی زنده</a>
+                        <a href="<?= e($board_url) ?>" class="btn btn-glass-secondary btn-block">🏆 <?= e(t('مشاهده جدول رده‌بندی زنده')) ?></a>
                     </div>
                 <?php endif; ?>
             </div>
@@ -209,35 +251,36 @@ $body_class = 'is-scan-view';
     <div class="modal-box glass-modal-box">
         <div class="modal-header">
             <div class="modal-icon-ring">❓</div>
-            <h3 id="modalTitle" class="modal-title">تأیید نهایی انتخاب تیم</h3>
+            <h3 id="modalTitle" class="modal-title"><?= e(t('تأیید نهایی انتخاب تیم')) ?></h3>
         </div>
         <div class="modal-body">
             <p class="modal-question">
-                این تگ برای این تیم ثبت شود؟
+                <?= e(t('این تگ برای این تیم ثبت شود؟')) ?>
             </p>
             <div class="modal-team-highlight">
                 <span id="modalTeamName" class="highlight-team-text"></span>
             </div>
             <?php if (!empty($pin_required)): ?>
                 <div id="pinGroup" class="modal-pin-group" data-passed-team="<?= (int)$pin_passed_team_id ?>">
-                    <label for="teamPinInput" class="modal-pin-label">رمز تیم:</label>
+                    <label for="teamPinInput" class="modal-pin-label"><?= e(t('رمز تیم')) ?>:</label>
                     <input type="text" id="teamPinInput" name="team_pin" form="claimForm" class="form-control glass-input modal-pin-input dir-ltr"
                            inputmode="numeric" autocomplete="off" maxlength="12" placeholder="••••••" aria-describedby="teamPinHelp">
-                    <small id="teamPinHelp" class="modal-pin-help">رمز را برگزارکننده به هر تیم داده است. فقط اولین بار از هر گوشی پرسیده می‌شود.</small>
+                    <small id="teamPinHelp" class="modal-pin-help"><?= e(t('رمز را برگزارکننده به هر تیم داده است. فقط اولین بار از هر گوشی پرسیده می‌شود.')) ?></small>
                 </div>
             <?php endif; ?>
             <div class="modal-alert-box">
                 <span class="modal-alert-icon">⚠️</span>
-                <span>توجه: پس از تأیید، این تگ به نام این تیم ثبت شده و قابل تغییر نخواهد بود.</span>
+                <span><?= e(t('توجه: پس از تأیید، این تگ به نام این تیم ثبت شده و قابل تغییر نخواهد بود.')) ?></span>
             </div>
         </div>
         <div class="modal-footer">
             <button type="button" id="btnConfirmYes" class="btn btn-tag-gradient btn-lg flex-1">
-                بله، ثبت کن
+                <?= e(t('بله، ثبت کن')) ?>
             </button>
             <button type="button" id="btnConfirmCancel" class="btn btn-glass-secondary btn-lg btn-nowrap">
-                انصراف
+                <?= e(t('انصراف')) ?>
             </button>
         </div>
     </div>
 </div>
+<?= play_data_html($tag, isset($my_team_id) ? $my_team_id : 0, isset($my_team_name) ? $my_team_name : '') ?>

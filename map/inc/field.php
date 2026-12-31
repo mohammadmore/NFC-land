@@ -60,7 +60,7 @@ function field_get_tag($pdo, $where, $value) {
  * @param string $returnTo 'scan' (باز شده با لمس تگ) یا 'id' (باز شده از فهرست)
  */
 function render_tag_panel($pdo, $tag, $me, $returnTo) {
-    $isAdmin = ($me['role'] === 'admin');
+    $isAdmin = has_manage_role($me);
     $spot = !empty($tag['spot_id']) ? get_spot_full($pdo, $tag['spot_id']) : null;
     $structure = !empty($tag['venue_id']) ? get_venue_structure($pdo, $tag['venue_id'], $tag['event_id']) : null;
 
@@ -136,19 +136,42 @@ function render_tag_panel($pdo, $tag, $me, $returnTo) {
  * @return bool
  */
 function handle_field_routes($pdo, $adminPath, $me) {
+    // مدیر رویداد و نصاب محدودشده فقط به محل‌های رویدادهای خودشان دسترسی دارند
+    $venueGuard = function ($venueId) use ($pdo, $me) {
+        if ($venueId === null || $me['role'] === 'client' || !can_access_venue($pdo, $me, $venueId)) {
+            show_404();
+        }
+    };
+    $eventGuard = function ($eventId) use ($pdo, $me) {
+        if (!can_access_event($pdo, $me, $eventId)) {
+            show_404();
+        }
+    };
     // نمایش عکس محرمانه نقطه‌ها
     if (preg_match('#^photo/(\d+)/(near|wide)(/thumb)?$#', $adminPath, $pm)) {
+        $venueGuard(db_val($pdo, 'SELECT f.venue_id FROM spots s INNER JOIN zones z ON z.id = s.zone_id INNER JOIN floors f ON f.id = z.floor_id WHERE s.id = :id', ['id' => (int)$pm[1]]));
         serve_spot_photo($pdo, (int)$pm[1], $pm[2], !empty($pm[3]));
     }
     // نمایش تصویر پلان طبقه (فقط کادر)
     if (preg_match('#^plan/(\d+)$#', $adminPath, $pm)) {
+        $venueGuard(db_val($pdo, 'SELECT venue_id FROM floors WHERE id = :id', ['id' => (int)$pm[1]]));
         serve_floor_plan($pdo, (int)$pm[1]);
     }
 
     if ($adminPath !== 'field' && strpos($adminPath, 'field/') !== 0) {
         return false;
     }
-    $isAdmin = ($me['role'] === 'admin');
+    if ($me['role'] === 'client') {
+        redirect_to(staff_home_url());
+    }
+    if (preg_match('#^field/event/(\d+)#', $adminPath, $gm)) {
+        $eventGuard((int)$gm[1]);
+    } elseif (preg_match('#^field/tag/(\d+)#', $adminPath, $gm)) {
+        $eventGuard((int)db_val($pdo, 'SELECT event_id FROM tags WHERE id = :id', ['id' => (int)$gm[1]]));
+    } elseif (preg_match('#^field/venue/(\d+)#', $adminPath, $gm)) {
+        $venueGuard((int)$gm[1]);
+    }
+    $isAdmin = has_manage_role($me);
 
     // صفحه اصلی کار میدانی
     if ($adminPath === 'field') {
@@ -161,8 +184,12 @@ function handle_field_routes($pdo, $adminPath, $me) {
                 (SELECT COUNT(*) FROM tags t WHERE t.event_id = e.id AND t.status = 'collected') AS st_collected,
                 (SELECT COUNT(*) FROM tags t WHERE t.event_id = e.id AND t.status = 'missing') AS st_missing
             FROM events e LEFT JOIN venues v ON v.id = e.venue_id
+            WHERE e.is_template = 0
             ORDER BY e.is_active DESC, e.id DESC
         ")->fetchAll();
+        $events = array_values(array_filter($events, function ($ev) use ($pdo, $me) {
+            return can_access_event($pdo, $me, $ev['id']);
+        }));
         render_view('field_home', [
             'page_title' => 'کار میدانی',
             'me' => $me,
@@ -627,7 +654,7 @@ function field_stale_tags($tags, $claimTimes, $positions, $minutes = 30) {
  * نقشه بخشی رویداد: تگ‌ها بر اساس طبقه و بخش، با وضعیت، عکس و (برای مدیر) ثبت‌ها
  */
 function field_render_event_map($pdo, $eventId, $me) {
-    $isAdmin = ($me['role'] === 'admin');
+    $isAdmin = has_manage_role($me);
     $ev = $pdo->prepare('SELECT e.*, v.name AS venue_name FROM events e LEFT JOIN venues v ON v.id = e.venue_id WHERE e.id = :id');
     $ev->execute(['id' => $eventId]);
     $event = $ev->fetch();
@@ -637,7 +664,7 @@ function field_render_event_map($pdo, $eventId, $me) {
     }
 
     $ts = $pdo->prepare('
-        SELECT tg.id, tg.name, tg.status, tg.spot_id, tg.placed_at, tg.verified_at, tg.collected_at,
+        SELECT tg.id, tg.code, tg.name, tg.status, tg.spot_id, tg.placed_at, tg.verified_at, tg.collected_at,
                c.hex AS color_hex, c.name AS color_name,
                s.name AS spot_name, s.description AS spot_desc, s.photo_near, s.photo_wide, s.plan_x, s.plan_y,
                z.id AS zone_id, z.name AS zone_name, z.sort_order AS zone_order,
@@ -831,7 +858,10 @@ function field_render_team_page($pdo, $eventId) {
         show_404();
     }
     $structure = !empty($event['venue_id']) ? get_venue_structure($pdo, $event['venue_id'], $eventId) : ['floors' => [], 'zones' => [], 'spots' => []];
-    $staff = $pdo->query("SELECT id, username, display_name, role FROM admins WHERE is_active = 1 ORDER BY role DESC, id ASC")->fetchAll();
+    $staff = $pdo->query("SELECT id, username, display_name, role FROM admins WHERE is_active = 1 AND role <> 'client' ORDER BY role DESC, id ASC")->fetchAll();
+    $staff = array_values(array_filter($staff, function ($u) use ($pdo, $eventId) {
+        return can_access_event($pdo, $u, $eventId);
+    }));
 
     $assign = [];
     $as = $pdo->prepare('SELECT user_id, floor_id, zone_id FROM event_assignments WHERE event_id = :e');

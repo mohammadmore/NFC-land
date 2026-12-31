@@ -64,6 +64,19 @@ document.addEventListener('DOMContentLoaded', function () {
         var btn = e.target.closest('.team-pick, .team-pick-locked');
         if (!btn || isSubmitting) return;
         e.preventDefault();
+        // سؤال و عکس پیش از تأیید تیم بررسی می‌شوند
+        var ans = document.getElementById('answerInput');
+        var photo = document.getElementById('photoInput');
+        if (ans && !ans.value.trim()) {
+            ans.classList.add('is-invalid');
+            ans.focus();
+            window.NfcPlay.notice(window.NfcPlay.text('answer'));
+            return;
+        }
+        if (photo && !photo.files.length) {
+            window.NfcPlay.notice(window.NfcPlay.text('needphoto'));
+            return;
+        }
         openConfirm(btn.getAttribute('data-team-id'), btn.getAttribute('data-team-name') || '', btn);
     });
 
@@ -145,8 +158,16 @@ document.addEventListener('DOMContentLoaded', function () {
         isSubmitting = true;
         btnConfirmYes.disabled = true;
         btnConfirmCancel.disabled = true;
-        btnConfirmYes.innerHTML = '<span class="spinner-small"></span> در حال ثبت...';
-        claimForm.submit();
+        btnConfirmYes.innerHTML = '<span class="spinner-small"></span> ';
+        btnConfirmYes.appendChild(document.createTextNode(window.NfcPlay.text('sending')));
+        // اگر اینترنت قطع باشد، ثبت در همین گوشی می‌ماند و بعداً فرستاده می‌شود
+        window.NfcPlay.submitClaim(claimForm, modalTeamName ? modalTeamName.textContent : '', function () {
+            isSubmitting = false;
+            btnConfirmYes.disabled = false;
+            btnConfirmCancel.disabled = false;
+            btnConfirmYes.textContent = window.NfcPlay.text('yes');
+            closeConfirm();
+        });
     });
 
     // بازگشت با دکمه Back مرورگر (bfcache): بازنشانی وضعیت دکمه‌ها
@@ -155,7 +176,7 @@ document.addEventListener('DOMContentLoaded', function () {
             isSubmitting = false;
             btnConfirmYes.disabled = false;
             btnConfirmCancel.disabled = false;
-            btnConfirmYes.textContent = 'بله، ثبت کن';
+            btnConfirmYes.textContent = window.NfcPlay.text('yes');
             closeConfirm();
         }
     });

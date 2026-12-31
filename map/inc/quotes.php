@@ -62,8 +62,12 @@ function get_motivation_messages() {
     ];
 }
 
-function get_random_motivation_message() {
-    $messages = get_motivation_messages();
+/**
+ * @param string|null $custom پیام‌های اختصاصی رویداد، هر کدام در یک خط (برای هر زبان نمایش داده می‌شوند)
+ */
+function get_random_motivation_message($custom = null) {
+    $own = array_values(array_filter(array_map('trim', explode("\n", (string)$custom)), 'strlen'));
+    $messages = $own ?: (current_lang() === 'fa' ? get_motivation_messages() : [t('عالی بود! سراغ تگ بعدی بروید.'), t('آفرین به تیم شما! همین‌طور ادامه دهید.'), t('یک قدم به قهرمانی نزدیک‌تر شدید!')]);
     $index = array_rand($messages);
     return $messages[$index];
 }

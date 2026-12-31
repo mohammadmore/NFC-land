@@ -9,7 +9,7 @@ $active_nav = 'events';
 $extra_scripts = ['/assets/admin.js'];
 $theme_palette = event_brand_palette($event);
 $currentTab = isset($_GET['tab']) ? $_GET['tab'] : 'leaderboard';
-$validTabs = ['settings', 'colors', 'teams', 'tags', 'leaderboard', 'export'];
+$validTabs = ['setup', 'tasks', 'settings', 'colors', 'teams', 'tags', 'leaderboard', 'export'];
 if (!in_array($currentTab, $validTabs, true)) {
     $currentTab = 'leaderboard';
 }
@@ -26,11 +26,9 @@ $positionsCount = (int)$event['positions_count'];
     <div class="event-title-row">
         <h1 class="page-title"><?= e($event['name']) ?></h1>
         <div class="event-status-badges">
-            <?php if ((int)$event['is_active'] === 1): ?>
-                <span class="badge badge-success">رویداد فعال</span>
-            <?php else: ?>
-                <span class="badge badge-secondary">رویداد غیرفعال</span>
-            <?php endif; ?>
+            <?= event_phase_badge($event) ?>
+            <?php if (!empty($event['client_name'])): ?><span class="badge badge-info">مشتری: <?= e($event['client_name']) ?></span><?php endif; ?>
+            <?php if ((int)$event['is_template'] === 1): ?><span class="badge badge-info">الگو</span><?php endif; ?>
             <span class="badge badge-info"><?= fa_num($positionsCount) ?> جایگاه امتیاز در هر تگ</span>
         </div>
     </div>
@@ -38,8 +36,11 @@ $positionsCount = (int)$event['positions_count'];
 
 <!-- تب‌های مدیریت رویداد -->
 <nav class="nav-tabs" role="tablist">
+    <a href="?tab=setup" class="tab-item <?= $currentTab === 'setup' ? 'active' : '' ?>">🧭 آماده‌سازی<?php if ($readiness_sum['fail'] > 0): ?> <span class="tab-alert"><?= fa_num($readiness_sum['fail']) ?></span><?php endif; ?></a>
+    <a href="<?= e(path_url('/admin/events/' . (int)$event['id'] . '/live')) ?>" class="tab-item">⏱️ روز مسابقه</a>
     <a href="?tab=leaderboard" class="tab-item <?= $currentTab === 'leaderboard' ? 'active' : '' ?>">🏆 لیدربورد و ثبت‌ها</a>
     <a href="?tab=tags" class="tab-item <?= $currentTab === 'tags' ? 'active' : '' ?>">🏷️ تگ‌ها (<?= fa_num(count($tags)) ?>)</a>
+    <a href="?tab=tasks" class="tab-item <?= $currentTab === 'tasks' ? 'active' : '' ?>">❔ سرنخ و مأموریت</a>
     <a href="?tab=teams" class="tab-item <?= $currentTab === 'teams' ? 'active' : '' ?>">👥 تیم‌ها (<?= fa_num(count($teams)) ?>)</a>
     <a href="?tab=colors" class="tab-item <?= $currentTab === 'colors' ? 'active' : '' ?>">🎨 رنگ‌ها و امتیازات</a>
     <a href="?tab=settings" class="tab-item <?= $currentTab === 'settings' ? 'active' : '' ?>">⚙️ تنظیمات</a>
@@ -68,7 +69,69 @@ $logoMb = fa_mb(upload_limit(LOGO_MAX_MB));
 <?php endif; ?>
 
 <div class="tab-content">
-    <?php if ($currentTab === 'leaderboard'): ?>
+    <?php if ($currentTab === 'setup'): ?>
+        <div class="card">
+            <div class="card-header"><h2 class="card-title"><?= $readiness_sum['fail'] === 0 ? 'رویداد آماده شروع است' : fa_num($readiness_sum['fail']) . ' کار لازم مانده است' ?></h2></div>
+            <div class="card-body">
+                <progress class="ready-progress" max="100" value="<?= (int)$readiness_sum['percent'] ?>"></progress>
+                <?php $checks = $readiness; $link_checks = true; include __DIR__ . '/partials_readiness.php'; ?>
+            </div>
+        </div>
+        <?php if ((int)$event['is_template'] !== 1): ?>
+        <div class="card mt-4">
+            <div class="card-header"><h2 class="card-title">صفحه شروع شرکت‌کنندگان</h2></div>
+            <div class="card-body">
+                <p>این لینک یا QR را در ورودی بگذارید. بازیکن قوانین را می‌خواند، تیمش را انتخاب می‌کند و صفحه «تیم من» را می‌بیند.</p>
+                <div class="live-actions">
+                    <a class="btn btn-secondary" target="_blank" rel="noopener" href="<?= e(start_url($event)) ?>">دیدن صفحه</a>
+                    <a class="btn btn-secondary" target="_blank" rel="noopener" href="<?= e(start_url($event, '/qr')) ?>">چاپ QR ورودی</a>
+                    <button type="button" class="btn btn-outline-primary btn-copy" data-text="<?= e(url('/start/' . $event['start_token'])) ?>">کپی لینک</button>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
+        <?php if ($is_admin && (int)$event['is_template'] !== 1): ?>
+        <div class="card mt-4">
+            <div class="card-header"><h2 class="card-title">ذخیره به‌عنوان الگو</h2></div>
+            <div class="card-body">
+                <p class="text-muted">رنگ‌ها، امتیازها، تگ‌ها، مأموریت‌ها و ظاهر این رویداد برای رویدادهای بعدی نگه داشته می‌شود. تیم‌ها و ثبت‌ها کپی نمی‌شوند.</p>
+                <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/save-template')) ?>" class="live-actions">
+                    <?= csrf_field() ?>
+                    <input type="text" name="name" class="form-control" required maxlength="150" aria-label="نام الگو" placeholder="نام الگو" value="<?= e('الگو: ' . $event['name']) ?>">
+                    <button type="submit" class="btn btn-primary">ذخیره الگو</button>
+                </form>
+            </div>
+        </div>
+        <?php endif; ?>
+
+    <?php elseif ($currentTab === 'tasks'): ?>
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">سرنخ، سؤال و عکس هر تگ</h2></div>
+            <p class="task-help text-muted">همه اختیاری است. سرنخ در صفحه «تیم من» دیده می‌شود. سؤال و عکس پیش از ثبت تگ از بازیکن خواسته می‌شود. چند جواب درست را با | جدا کنید.
+                <?= (int)$event['ordered_route'] === 1 ? 'بازی مرحله‌ای روشن است و ترتیب اهمیت دارد.' : 'ترتیب فقط وقتی اثر دارد که «بازی مرحله‌ای» در تنظیمات روشن باشد.' ?></p>
+            <form id="tasksBulkForm" class="dirty-track-form" data-bulk="tags" method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/tags/challenges')) ?>">
+                <?= csrf_field() ?>
+                <div class="task-rows">
+                    <?php if (!$tags): ?><p class="text-center text-muted p-4">اول در بخش تگ‌ها چند تگ بسازید.</p><?php endif; ?>
+                    <?php $sorted = $tags; usort($sorted, function ($a, $b) {
+                        return [(int)$a['route_order'], (int)$a['id']] <=> [(int)$b['route_order'], (int)$b['id']];
+                    }); foreach ($sorted as $tg): $tid = (int)$tg['id']; ?>
+                        <fieldset class="task-row tag-row">
+                            <legend><?= e($tg['name']) ?></legend>
+                            <label>ترتیب<input type="number" min="0" max="9999" name="tags[<?= $tid ?>][route_order]" value="<?= (int)$tg['route_order'] ?>" class="form-control form-control-sm"></label>
+                            <label class="wide">سرنخ پیدا کردن این تگ<input type="text" maxlength="500" name="tags[<?= $tid ?>][hint]" value="<?= e($tg['hint']) ?>" class="form-control form-control-sm"></label>
+                            <label class="wide">سؤال<input type="text" maxlength="500" name="tags[<?= $tid ?>][question]" value="<?= e($tg['question']) ?>" class="form-control form-control-sm"></label>
+                            <label>جواب درست<input type="text" maxlength="255" name="tags[<?= $tid ?>][answer]" value="<?= e($tg['answer']) ?>" class="form-control form-control-sm"></label>
+                            <label class="wide">مأموریت عکس<input type="text" maxlength="255" name="tags[<?= $tid ?>][photo_task]" value="<?= e($tg['photo_task']) ?>" class="form-control form-control-sm" placeholder="مثال: عکس دسته‌جمعی کنار مجسمه"></label>
+                        </fieldset>
+                    <?php endforeach; ?>
+                </div>
+                <input type="hidden" name="form_end" value="1">
+                <?php if ($tags): ?><div class="card-footer d-flex-between p-3 sticky-save-bar"><span class="dirty-indicator text-muted">تغییری ذخیره‌نشده وجود ندارد.</span><button type="submit" class="btn btn-primary btn-save-all">ذخیره سرنخ‌ها و مأموریت‌ها</button></div><?php endif; ?>
+            </form>
+        </div>
+
+    <?php elseif ($currentTab === 'leaderboard'): ?>
         <!-- ==================== تب ۵: لیدربورد ==================== -->
         <div class="leaderboard-tab">
             <div class="card mb-4">
@@ -127,7 +190,7 @@ $logoMb = fa_mb(upload_limit(LOGO_MAX_MB));
                                             </td>
                                             <td class="font-bold"><?= e($row['team_name']) ?></td>
                                             <td><span class="points-badge"><?= fa_num($row['total_points']) ?></span></td>
-                                            <td><?= fa_num($row['tag_count']) ?> تگ</td>
+                                            <td><?= fa_num($row['tag_count']) ?> تگ<?= $row['late_count'] ? ' و ' . fa_num($row['late_count']) . ' رسیدن دیرهنگام' : '' ?><?php if ($row['adjust_points']): ?><small class="d-block text-muted">امتیاز داور: <bdi><?= $row['adjust_points'] > 0 ? '+' : '−' ?><?= fa_num(abs($row['adjust_points'])) ?></bdi></small><?php endif; ?></td>
                                             <td>
                                                 <button type="button" class="btn btn-sm btn-outline-primary btn-view-team-claims" data-team-id="<?= (int)$row['team_id'] ?>" data-team-name="<?= e($row['team_name']) ?>">
                                                     مشاهده ثبت‌ها
@@ -665,7 +728,7 @@ $logoMb = fa_mb(upload_limit(LOGO_MAX_MB));
                             <small class="text-muted js-palette-status" aria-live="polite"><?= event_has_custom_palette($event) ? 'این رویداد پالت اختصاصی دارد.' : 'پالت پیش‌فرض سامانه (صورتی، آبی، بنفش) استفاده می‌شود.' ?></small>
                         </div>
 
-                        <div class="form-group">
+                        <div class="form-group"<?= $is_admin ? '' : ' hidden' ?>>
                             <label for="venue_select" class="form-label">📍 محل برگزاری (هتل/ساختمان)</label>
                             <select id="venue_select" name="venue_id" class="form-control form-select">
                                 <option value="">— تعیین نشده —</option>
@@ -740,7 +803,47 @@ $logoMb = fa_mb(upload_limit(LOGO_MAX_MB));
                 </div>
             </div>
 
-            <?php if (empty($event['venue_id'])): ?>
+            <?php list($sd, $st) = utc_to_jalali_input($event['starts_at']); list($xd, $xt) = utc_to_jalali_input($event['ends_at']); ?>
+            <div class="card max-w-700 mt-4" id="schedule">
+                <div class="card-header"><h3 class="card-title">زمان شروع و پایان</h3></div>
+                <div class="card-body">
+                    <p class="text-muted">به وقت ایران. تگ‌ها فقط بین این دو زمان امتیاز می‌دهند و شمارش معکوس خودکار نمایش داده می‌شود. اگر خالی بگذارید، شروع یا پایان را خودتان در «روز مسابقه» می‌زنید.</p>
+                    <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/schedule/update')) ?>">
+                        <?= csrf_field() ?>
+                        <div class="form-group form-pair">
+                            <div><label class="form-label" for="sd">تاریخ شروع (شمسی)</label><input id="sd" name="starts_date" class="form-control dir-ltr" value="<?= e(fa_num($sd)) ?>" placeholder="۱۴۰۵/۱۱/۲۰" autocomplete="off"></div>
+                            <div><label class="form-label" for="st">ساعت شروع</label><input id="st" name="starts_time" class="form-control dir-ltr" value="<?= e(fa_num($st)) ?>" placeholder="۱۸:۰۰" autocomplete="off"></div>
+                        </div>
+                        <div class="form-group form-pair">
+                            <div><label class="form-label" for="xd">تاریخ پایان (شمسی)</label><input id="xd" name="ends_date" class="form-control dir-ltr" value="<?= e(fa_num($xd)) ?>" placeholder="۱۴۰۵/۱۱/۲۰" autocomplete="off"></div>
+                            <div><label class="form-label" for="xt">ساعت پایان</label><input id="xt" name="ends_time" class="form-control dir-ltr" value="<?= e(fa_num($xt)) ?>" placeholder="۲۰:۰۰" autocomplete="off"></div>
+                        </div>
+                        <button type="submit" class="btn btn-primary">ذخیره زمان‌بندی</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card max-w-700 mt-4" id="game">
+                <div class="card-header"><h3 class="card-title">تجربه بازی و برند</h3></div>
+                <div class="card-body">
+                    <form method="POST" action="<?= e(path_url('/admin/events/' . $event['id'] . '/game/update')) ?>" enctype="multipart/form-data">
+                        <?= csrf_field() ?>
+                        <div class="form-group"><label class="form-label" for="gClient">نام مشتری</label><input id="gClient" name="client_name" maxlength="100" class="form-control" value="<?= e($event['client_name']) ?>"></div>
+                        <div class="form-group"><label class="form-label" for="gIntro">خوش‌آمد و قوانین (بالای صفحه شروع)</label><textarea id="gIntro" name="intro_text" rows="4" maxlength="4000" class="form-control"><?= e($event['intro_text']) ?></textarea></div>
+                        <div class="form-group"><label class="form-label" for="gMsg">پیام‌های پس از ثبت تگ، هر کدام در یک خط</label><textarea id="gMsg" name="messages_text" rows="4" maxlength="8000" class="form-control" placeholder="خالی = پیام‌های آماده سامانه"><?= e($event['messages_text']) ?></textarea></div>
+                        <div class="form-group"><label class="form-label" for="gLate">امتیاز تیمی که پس از پر شدن ظرفیت به تگ می‌رسد</label><input id="gLate" type="number" min="0" max="100000" name="late_points" class="form-control" value="<?= (int)$event['late_points'] ?>"><small class="text-muted">صفر = امتیازی ندارد. تغییر این عدد روی ثبت‌های قبلی هم اثر می‌گذارد.</small></div>
+                        <div class="form-group"><label class="custom-control-label"><input type="checkbox" class="custom-checkbox" name="ordered_route" value="1" <?= (int)$event['ordered_route'] === 1 ? 'checked' : '' ?>> بازی مرحله‌ای: هر تیم باید تگ‌ها را به ترتیب پیدا کند</label></div>
+                        <div class="form-group"><label class="custom-control-label"><input type="checkbox" class="custom-checkbox" name="multi_lang" value="1" <?= (int)$event['multi_lang'] === 1 ? 'checked' : '' ?>> انتخاب زبان انگلیسی و عربی برای شرکت‌کنندگان</label><small class="text-muted d-block">متن‌هایی که خودتان می‌نویسید (قوانین، سرنخ، سؤال) ترجمه نمی‌شوند.</small></div>
+                        <div class="form-group"><label class="form-label" for="gFoot">نوشته پایین صفحه‌های شرکت‌کنندگان</label><input id="gFoot" name="footer_text" maxlength="150" class="form-control" value="<?= e($event['footer_text']) ?>"></div>
+                        <div class="form-group"><label class="custom-control-label"><input type="checkbox" class="custom-checkbox" name="show_credit" value="1" <?= (int)$event['show_credit'] === 1 ? 'checked' : '' ?>> نمایش «Powered by Asva Studio»</label></div>
+                        <div class="form-group"><label class="form-label" for="gFont">فونت اختصاصی (WOFF2، تا ۱ مگابایت)</label><input id="gFont" type="file" name="font" accept=".woff2" class="form-control">
+                            <?php if (!empty($event['font_path'])): ?><label class="custom-control-label mt-2"><input type="checkbox" class="custom-checkbox" name="delete_font" value="1"> فونت فعلی حذف شود</label><?php endif; ?></div>
+                        <button type="submit" class="btn btn-primary">ذخیره تجربه بازی و برند</button>
+                    </form>
+                </div>
+            </div>
+
+            <?php if ($is_admin && empty($event['venue_id'])): ?>
             <div class="card max-w-700 mt-4">
                 <div class="card-header"><h3 class="card-title">📍 ساخت محل برگزاری جدید برای این رویداد</h3></div>
                 <div class="card-body">
@@ -775,6 +878,7 @@ $logoMb = fa_mb(upload_limit(LOGO_MAX_MB));
                             <code class="dir-ltr" style="word-break: break-all; flex: 1;"><?= e($boardFullUrl) ?></code>
                             <button type="button" class="btn btn-sm btn-outline-primary btn-copy" data-text="<?= e($boardFullUrl) ?>">کپی</button>
                             <?php if ($boardOn): ?>
+                                <a href="<?= e($boardFullUrl . '/display') ?>" target="_blank" rel="noopener" class="btn btn-sm btn-primary">نمایشگر و پروژکتور</a>
                                 <a href="<?= e($boardFullUrl) ?>" target="_blank" rel="noopener" class="btn btn-sm btn-secondary">مشاهده</a>
                             <?php endif; ?>
                         </div>
@@ -799,6 +903,12 @@ $logoMb = fa_mb(upload_limit(LOGO_MAX_MB));
                     </p>
 
                     <div class="export-buttons-grid">
+                        <div class="export-box">
+                            <div class="export-icon">📄</div>
+                            <h4 class="export-title">گزارش پایانی</h4>
+                            <p class="export-desc">برندگان، نمودار فعالیت، تگ‌های محبوب و عکس‌ها؛ آماده چاپ یا PDF</p>
+                            <a href="<?= e(path_url('/admin/events/' . $event['id'] . '/report')) ?>" class="btn btn-primary btn-block">باز کردن گزارش</a>
+                        </div>
                         <div class="export-box">
                             <div class="export-icon">📊</div>
                             <h4 class="export-title">خروجی لیدربورد</h4>

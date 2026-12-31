@@ -7,7 +7,7 @@ if (!defined('APP_INIT')) {
     die('دسترسی مستقیم مجاز نیست.');
 }
 $active_nav = 'field';
-$extra_scripts = ['/assets/field.js'];
+$extra_scripts = ['/assets/offline.js', '/assets/field.js'];
 $theme_palette = event_brand_palette($tag);
 $modes = field_modes();
 $tagHex = normalize_hex(isset($tag['color_hex']) ? $tag['color_hex'] : '', '#94a3b8');
@@ -46,6 +46,7 @@ $returnField = '<input type="hidden" name="return" value="' . e($return_to) . '"
 $actionBase = path_url('/admin/field/tag/' . (int)$tag['id']);
 ?>
 
+<?php include __DIR__ . '/partials_field_offline.php'; ?>
 <div class="field-panel" style="--tag-hex: <?= e($tagHex) ?>;">
 
     <!-- سربرگ تگ -->

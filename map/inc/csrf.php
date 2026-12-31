@@ -56,15 +56,20 @@ function form_page_url() {
     $sub = ltrim(($base !== '' && strpos($path, $base . '/') === 0) ? substr($path, strlen($base)) : $path, '/');
 
     $tabs = ['colors' => 'colors', 'teams' => 'teams', 'devices' => 'teams', 'tags' => 'tags', 'claims' => 'leaderboard',
-        'reset-claims' => 'leaderboard', 'settings' => 'settings', 'board' => 'settings', 'backups' => 'export'];
+        'reset-claims' => 'leaderboard', 'settings' => 'settings', 'board' => 'settings', 'backups' => 'export', 'schedule' => 'settings', 'game' => 'settings'];
     if (preg_match('#^admin/events/(\d+)(?:/([a-z-]+))?#', $sub, $m)) {
-        if (isset($m[2]) && in_array($m[2], ['delete', 'duplicate'], true)) {
+        if (isset($m[2]) && in_array($m[2], ['delete', 'duplicate', 'save-template'], true)) {
             return path_url('/admin/events');
+        }
+        if (isset($m[2]) && in_array($m[2], ['time', 'adjust', 'live'], true)) {
+            return path_url('/admin/events/' . $m[1] . '/live');
         }
         return path_url('/admin/events/' . $m[1]) . (isset($m[2], $tabs[$m[2]]) ? '?tab=' . $tabs[$m[2]] : '');
     }
     if (preg_match('#^(admin/venues/\d+/floors/\d+/plan)#', $sub, $m)
         || preg_match('#^(admin/venues/\d+)#', $sub, $m)
+        || preg_match('#^(admin/client/\d+)#', $sub, $m)
+        || preg_match('#^(start/[A-Za-z0-9_-]{22})#', $sub, $m)
         || preg_match('#^(admin/field/tag/\d+)#', $sub, $m)
         || preg_match('#^(admin/field/event/\d+/team)#', $sub, $m)
         || preg_match('#^(admin/field/event/\d+)#', $sub, $m)

@@ -14,7 +14,7 @@ $extra_scripts = ['/assets/admin.js'];
         <h1 class="page-title">مدیریت رویدادها</h1>
         <p class="page-subtitle">مشاهده، ایجاد و مدیریت رویدادهای مسابقه</p>
     </div>
-    <a href="<?= e(path_url('/admin/health')) ?>" class="btn btn-secondary">🩺 بررسی هاست</a>
+    <?php if ($is_admin): ?><a href="<?= e(path_url('/admin/health')) ?>" class="btn btn-secondary">🩺 بررسی هاست</a><?php endif; ?>
     <?php if (!empty($can_download_db)): ?>
         <form method="POST" action="<?= e(path_url('/admin/backup')) ?>">
             <?= csrf_field() ?>
@@ -38,6 +38,9 @@ $extra_scripts = ['/assets/admin.js'];
             <h2 class="card-title">لیست رویدادها (<?= fa_num(count($events)) ?> رویداد)</h2>
         </div>
         <div class="card-body p-0">
+            <?php if (count($events) > 6): ?>
+                <input type="search" class="form-control js-event-search" placeholder="جستجوی نام رویداد یا مشتری" aria-label="جستجوی رویداد">
+            <?php endif; ?>
             <?php if (empty($events)): ?>
                 <div class="empty-state p-4 text-center">
                     <p class="text-muted">هنوز هیچ رویدادی ایجاد نشده است. از فرم روبرو برای ساخت اولین رویداد استفاده کنید.</p>
@@ -56,19 +59,17 @@ $extra_scripts = ['/assets/admin.js'];
                         </thead>
                         <tbody>
                             <?php foreach ($events as $ev): ?>
-                                <tr>
+                                <tr class="js-event-row" data-search="<?= e($ev['name'] . ' ' . $ev['client_name']) ?>">
                                     <td class="font-bold">
                                         <a href="<?= e(path_url('/admin/events/' . $ev['id'])) ?>" class="event-name-link">
                                             <?= e($ev['name']) ?>
                                         </a>
                                         <span class="event-palette-dots" title="پالت رنگ رویداد"><?php foreach (event_brand_palette($ev) as $pc): ?><i style="background: <?= e($pc) ?>;"></i><?php endforeach; ?></span>
+                                        <?php if (!empty($ev['client_name'])): ?><small class="d-block text-muted"><?= e($ev['client_name']) ?></small><?php endif; ?>
                                     </td>
                                     <td>
-                                        <?php if ((int)$ev['is_active'] === 1): ?>
-                                            <span class="badge badge-success">فعال</span>
-                                        <?php else: ?>
-                                            <span class="badge badge-secondary">غیرفعال</span>
-                                        <?php endif; ?>
+                                        <?= event_phase_badge($ev) ?>
+                                        <?php if ($ev['approval_status'] === 'changes'): ?><span class="badge badge-danger">اصلاح مشتری</span><?php endif; ?>
                                     </td>
                                     <td><?= fa_num($ev['teams_count']) ?> تیم</td>
                                     <td><?= fa_num($ev['tags_count']) ?> تگ</td>
@@ -78,6 +79,8 @@ $extra_scripts = ['/assets/admin.js'];
                                                 مدیریت
                                             </a>
 
+                                            <a href="<?= e(path_url('/admin/events/' . $ev['id'] . '/live')) ?>" class="btn btn-sm btn-secondary">روز مسابقه</a>
+                                            <?php if ($is_admin): ?>
                                             <!-- فرم کپی رویداد -->
                                             <form method="POST" action="<?= e(path_url('/admin/events/' . $ev['id'] . '/duplicate')) ?>" class="inline-form" data-confirm="آیا از ایجاد یک کپی کامل از این رویداد اطمینان دارید؟ تگ‌های رویداد جدید کدهای جدید خواهند داشت.">
                                                 <?= csrf_field() ?>
@@ -92,6 +95,7 @@ $extra_scripts = ['/assets/admin.js'];
                                                     data-name="<?= e($ev['name']) ?>">
                                                 حذف
                                             </button>
+                                            <?php endif; ?>
                                         </div>
                                     </td>
                                 </tr>
@@ -103,6 +107,7 @@ $extra_scripts = ['/assets/admin.js'];
         </div>
     </div>
 
+    <?php if ($is_admin): ?>
     <!-- فرم ایجاد رویداد جدید -->
     <div class="card create-event-card">
         <div class="card-header">
@@ -115,6 +120,23 @@ $extra_scripts = ['/assets/admin.js'];
                 <div class="form-group">
                     <label for="event_name" class="form-label">نام رویداد *</label>
                     <input type="text" id="event_name" name="name" class="form-control" required placeholder="مثال: مسابقه بهاری ۱۴۰۵">
+                </div>
+
+                <div class="form-group">
+                    <label for="event_client" class="form-label">نام مشتری</label>
+                    <input type="text" id="event_client" name="client_name" class="form-control" maxlength="100">
+                </div>
+
+                <div class="form-group">
+                    <label for="event_template" class="form-label">شروع از</label>
+                    <select id="event_template" name="template" class="form-control form-select">
+                        <option value="">خالی</option>
+                        <optgroup label="الگوهای آماده">
+                            <?php foreach (builtin_templates() as $tk => $tv): ?><option value="<?= e($tk) ?>"><?= e($tv['label']) ?></option><?php endforeach; ?>
+                        </optgroup>
+                        <?php if ($templates): ?><optgroup label="الگوهای شما"><?php foreach ($templates as $tp): ?><option value="event-<?= (int)$tp['id'] ?>"><?= e($tp['name']) ?></option><?php endforeach; ?></optgroup><?php endif; ?>
+                    </select>
+                    <small class="form-text text-muted">الگو رنگ‌ها، امتیازها و تعداد جایگاه را خودش پر می‌کند.</small>
                 </div>
 
                 <div class="form-group">
@@ -160,7 +182,16 @@ $extra_scripts = ['/assets/admin.js'];
             </form>
         </div>
     </div>
+    <?php endif; ?>
 </div>
+<?php if ($is_admin && $templates): ?>
+<div class="card mt-4"><div class="card-header"><h2 class="card-title">الگوهای شما</h2></div><div class="card-body p-0"><table class="table"><tbody>
+    <?php foreach ($templates as $tp): ?><tr><td><?= e($tp['name']) ?></td><td><?= fa_num($tp['tags_count']) ?> تگ</td><td class="actions-cell"><div class="action-buttons">
+        <a class="btn btn-sm btn-secondary" href="<?= e(path_url('/admin/events/' . (int)$tp['id'])) ?>">ویرایش</a>
+        <form method="POST" action="<?= e(path_url('/admin/events/' . (int)$tp['id'] . '/delete')) ?>" class="inline-form" data-confirm="الگوی «<?= e($tp['name']) ?>» حذف شود؟ رویدادهایی که با آن ساخته‌اید تغییری نمی‌کنند."><?= csrf_field() ?><button type="submit" class="btn btn-sm btn-danger">حذف</button></form>
+    </div></td></tr><?php endforeach; ?>
+</tbody></table></div></div>
+<?php endif; ?>
 
 <!-- پنجره تایید حذف رویداد با تایپ نام -->
 <div id="deleteEventModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true">

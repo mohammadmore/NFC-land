@@ -6,7 +6,7 @@ if (!defined('APP_INIT')) {
     die('دسترسی مستقیم مجاز نیست.');
 }
 $active_nav = 'field';
-$extra_scripts = ['/assets/field.js'];
+$extra_scripts = ['/assets/offline.js', '/assets/field.js'];
 $theme_palette = event_brand_palette($event);
 $total = count($tags);
 $base = '/admin/field/event/' . (int)$event['id'];
@@ -81,6 +81,20 @@ $done = $counts['placed'] + $counts['verified'] + $counts['collected'] + $counts
         <p class="text-muted" style="font-size: 0.85rem;">👤 محدوده‌ای به شما سپرده شده است؛ فیلتر «کارهای من» فقط همان طبقات/بخش‌ها (و تگ‌های هنوز بی‌محل) را نشان می‌دهد.</p>
     <?php endif; ?>
 </div>
+
+<?php include __DIR__ . '/partials_field_offline.php'; ?>
+<?php if ($tags): ?>
+<details class="card mb-3 field-details offline-prep">
+    <summary class="card-header">📴 کار بدون اینترنت</summary>
+    <div class="card-body">
+        <p>اگر در محل اینترنت ضعیف است، پیش از رفتن این دکمه را بزنید. صفحه همه تگ‌ها روی گوشی می‌ماند و نصب، عکس، تأیید و جمع‌آوری بعداً خودکار فرستاده می‌شود. اول حالت کار (نصب، تأیید یا جمع‌آوری) را انتخاب کنید.</p>
+        <button type="button" class="btn btn-primary" id="btnPrepOffline" data-tags="<?= e(json_encode(array_map(function ($t) {
+            return [(int)$t['id'], $t['code']];
+        }, $tags))) ?>">آماده کردن <?= fa_num($total) ?> تگ</button>
+        <p id="prepStatus" class="mt-2 mb-0" role="status"></p>
+    </div>
+</details>
+<?php endif; ?>
 
 <!-- خلاصه پیشرفت -->
 <div class="card mb-3">

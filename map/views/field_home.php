@@ -7,7 +7,9 @@ if (!defined('APP_INIT')) {
 }
 $active_nav = 'field';
 $modes = field_modes();
+$extra_scripts = ['/assets/offline.js'];
 ?>
+<?php include __DIR__ . '/partials_field_offline.php'; ?>
 <div class="page-header">
     <div class="page-title-group">
         <h1 class="page-title">کار میدانی</h1>
